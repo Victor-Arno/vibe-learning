@@ -46,7 +46,13 @@ const fixtures = [
     { t: 'view', kind: 'steps', title: '每步一张图', steps: [1400, 900, 1500].map((h, i) => ({ md: '独立图片步骤 ' + i, svg: tall(h) })) },
     { t: 'view', kind: 'steps', title: '一张图分几步', steps: [{ say: '先看全貌' }, { say: '再看第二步' }], svg: tall(1500, '<text data-say="1" x="20" y="30">先看全貌</text><text data-say="2" x="20" y="450">再看第二步</text>') },
   ] },
-  { id: 'after-steps', at: '2024-01-02T00:00:00.000Z', q: '长图后面的回答', blocks: [{ t: 'text', md: '图后段落。\n\n'.repeat(55) }] },
+  { id: 'after-steps', at: '2024-01-02T00:00:00.000Z', q: '长图后面的回答', mode: 'text', blocks: [{ t: 'text', md: [
+    '**术语（A）**是例子。**术语（B）**有解释。**术语（C）**是正文，引用**术语（D）**，再接正文。',
+    '行内代码 `**不渲染（Q）**原样`，转义后 ' + String.raw`\*\*标记（R）\*\*保留` + '。',
+    '```text\n**不渲染（Q）**原样\n```',
+    '**通常的 *嵌套* 加粗**。',
+    '图后段落。\n\n'.repeat(55),
+  ].join('\n\n') }] },
 ];
 for (const qa of fixtures) fs.writeFileSync(path.join(data, fixtureTopic.slug, 'data', 'qa', qa.id + '.json'), JSON.stringify(qa));
 fs.mkdirSync(bin);
@@ -259,6 +265,17 @@ try {
   await shot('workspace-desktop');
   await click('a[href="/older-topic/"]');
   await until(() => ev(`location.pathname === '/older-topic/' && !!document.querySelector('#ask-status')`), '切换到另一个对话');
+  const oldText = '#qa-after-steps .a-text';
+  await until(() => exists(oldText + ' p'), '已保存的文字回答显示出来');
+  assert.deepEqual(await ev(`Array.from(document.querySelector('${oldText} p').childNodes,
+    n => n.nodeType === Node.TEXT_NODE ? n.textContent : [n.tagName, n.textContent])`), [
+    ['STRONG', '术语（A）'], '是例子。', ['STRONG', '术语（B）'], '有解释。',
+    ['STRONG', '术语（C）'], '是正文，引用', ['STRONG', '术语（D）'], '，再接正文。',
+  ], '中文括号后紧贴正文时，每个术语各自加粗，解释保持普通文字');
+  assert.equal(await ev(`document.querySelector('${oldText} p code').textContent`), '**不渲染（Q）**原样');
+  assert.equal(await ev(`document.querySelector('${oldText} pre code').textContent`), '**不渲染（Q）**原样\n');
+  assert.equal(await ev(`document.querySelector('${oldText} p:nth-of-type(2)').textContent`), '行内代码 **不渲染（Q）**原样，转义后 **标记（R）**保留。');
+  assert.equal(await ev(`document.querySelector('${oldText} strong em').textContent`), '嵌套');
   assert.equal((await get(askUrl)).job.state, 'running');
   await ev('history.back()');
   await until(() => exists(`a[href="/${slug}/"] .vl-live`), '浏览器返回首页时仍在生成');

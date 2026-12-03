@@ -675,8 +675,19 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     });
   }
   // 用 Markdown 分词认公式，不改围栏代码或行内代码；不把模型输出的裸 HTML 当作页面组件。
+  const compactCjkStrong = /^\*\*(?!\s)([^*`\\[\]<>\r\n]+)(?<=\p{P})\*\*(?=\p{Script=Han})/u;
   const textMarkdown = window.marked?.Marked ? new marked.Marked({
     renderer: { html: ({ text }) => esc(text) },
+    tokenizer: {
+      emStrong(src, _maskedSrc, prevChar) {
+        // 「**术语（缩写）**是」的结尾会被当成开头，可能串到下一个术语。只兼容这种紧贴汉字的短语。
+        if (prevChar === '*' || this.lexer.state.inRawBlock) return false;
+        const match = compactCjkStrong.exec(src);
+        if (!match) return false; // 交回 Marked 的默认强调规则。
+        const [raw, text] = match;
+        return { type: 'strong', raw, text, tokens: this.lexer.inlineTokens(text) };
+      },
+    },
     extensions: [true, false].map((display) => {
       const pattern = display ? /^\\\[([\s\S]+?)\\\][ \t]*(?:\n|$)/ : /^\\\(([^\n]+?)\\\)/;
       const name = display ? 'displayMath' : 'inlineMath';
