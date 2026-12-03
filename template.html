@@ -1423,11 +1423,10 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     if (!p) return '';
     return (p.status || p.phase || (p.text ? '在写' : '在想')) + ' · ' + Math.round((Date.now() - p.started) / 1000) + ' 秒';
   }
-  function renderStream(scroll) {
+  function renderStream(scrollToBottom = false) {
     const t = S.page;
     const box = $('stream-scroll');
     const top = box.scrollTop;
-    const atBottom = box.scrollHeight - top - box.clientHeight < 80;
     const active = document.activeElement;
     const focused = active?.matches('.card-input') ? active.dataset.t : null;
     const focusedPicker = notePicker?.el.contains(active);
@@ -1464,9 +1463,10 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     ro.observe($('main'));
     document.querySelectorAll('#rail .card').forEach((c) => ro.observe(c));
     layoutRail();
-    // 整个重画后停在原来的位置；原来在最底下（比如刚看着回答写完），就还在最底下
-    box.scrollTop = scroll || atBottom ? box.scrollHeight : top;
     renderCrumbs();
+    // 被动重画（包括回答写完）不跳位置；只有主动发问才要求滚到底。
+    if (scrollToBottom) box.scrollTop = box.scrollHeight;
+    else if (box.scrollTop !== top) box.scrollTop = top;
     markPart();
   }
   function renderPending() {
@@ -1474,12 +1474,13 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     if (!S.pending) { renderStream(); return; }
     if (!el) { renderComposer(); return; } // 正在回答的那一页没打开着
     const box = $('stream-scroll');
-    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    const top = box.scrollTop;
     el.innerHTML = pendingInner();
     fixDrawings(el);
     applySteps(el);
-    if (!el.closest('.card') && atBottom) box.scrollTop = box.scrollHeight;
     renderComposer();
+    // 增量重排不吸底，也不在位置没变时打断手动滚动。
+    if (box.scrollTop !== top) box.scrollTop = top;
   }
   function renderPendingStatus() {
     const el = $('pending-status');

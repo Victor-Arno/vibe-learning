@@ -58,6 +58,8 @@ for (const qa of fixtures) fs.writeFileSync(path.join(data, fixtureTopic.slug, '
 fs.mkdirSync(bin);
 fs.writeFileSync(path.join(bin, 'codex'), `#!${process.execPath}\n` + String.raw`
 const rl = require('node:readline');
+const { existsSync } = require('node:fs');
+const { join } = require('node:path');
 if (process.argv[2] === 'mcp') { console.log('[]'); process.exit(0); }
 const send = (x) => console.log(JSON.stringify(x));
 const ok = (id, result) => send({id, result});
@@ -86,6 +88,24 @@ rl.createInterface({ input: process.stdin }).on('line', (line) => {
     const text = prompt.includes('【回答格式】\n# 文字详解') && prompt.endsWith('直接输出 Markdown。');
     const visual = prompt.includes('【回答格式】') && prompt.endsWith('只输出 JSON 行。') && !prompt.includes('# 文字详解');
     if (!prep && !text && !visual) throw new Error('回答格式和请求不一致');
+    if (text && prompt.includes('流式阅读位置测试')) {
+      const first = '第一批文字。\n\n'.repeat(35);
+      const next = '第二批文字。\n\n'.repeat(35);
+      const delta = (s) => note('item/agentMessage/delta', {itemId:'answer', delta:s});
+      const after = (stage, fn) => {
+        const gate = join(process.env.VIBE_LEARNING_HOME, '_scroll-' + stage);
+        const timer = setInterval(() => {
+          if (existsSync(gate)) { clearInterval(timer); fn(); }
+        }, 40).unref();
+      };
+      delta(first);
+      after('next', () => delta(next));
+      after('done', () => {
+        note('item/completed', {item:{type:'agentMessage', id:'answer', text:first + next + '完成后的文字。\n\n'.repeat(20)}});
+        note('turn/completed', {turn:{status:'completed'}});
+      });
+      return;
+    }
     const fence = String.fromCharCode(96).repeat(3);
     const answer = prep ? JSON.stringify({title:'模型生成标题', scope:'测试范围'}) : text ? [
       '## 文字测试：请求档位：' + (m.params.effort || '未指定'), '',
@@ -578,8 +598,29 @@ try {
   assert.ok(present(qaDir, 'root') && await exists(toc('recap-page')), '主对话和独立复述保留');
   const recap = JSON.parse(fs.readFileSync(path.join(qaDir, 'recap.json')));
   assert.equal(recap.blocks[0].kept, fixtureQa.blocks[0].kept, '收藏的思维模型保留');
+  await nav(`/${fixtureTopic.slug}/?check=scroll`);
+  await until(() => exists('#btn-send:not(:disabled)'), '流式滚动测试项目已连接');
+  await fill('#chat-mode', 'text', 'change');
+  await fill('#ask-input', '流式阅读位置测试');
+  await click('#btn-send');
+  const hasText = (sel, text) => ev(`document.querySelector(${JSON.stringify(sel)})?.textContent.includes(${JSON.stringify(text)})`);
+  const inStream = (body) => ev(`(()=>{const box = document.querySelector('#stream-scroll'); ${body}})()`);
+  const scrollY = () => inStream('return box.scrollTop');
+  await until(() => hasText('#pending', '第一批文字'), '长回答的第一批文字已显示');
+  const before = await inStream('box.scrollTop = box.scrollHeight - box.clientHeight - 40; return box.scrollTop');
+  fs.writeFileSync(path.join(data, '_scroll-next'), '');
+  await until(() => hasText('#pending', '第二批文字'), '长回答的第二批文字已显示');
+  assert.ok(Math.abs(await scrollY() - before) < 2, '距离底部 40px 时，流式更新也不抢阅读位置');
+  const remaining = await inStream('return box.scrollHeight - box.clientHeight - box.scrollTop');
+  assert.ok(remaining > 200, '有新内容可以继续往下读');
+  await send('Input.dispatchMouseEvent', {type:'mouseWheel', x:800, y:450, deltaX:0, deltaY:remaining - 40});
+  const afterWheel = await until(() => inStream('return box.scrollHeight - box.clientHeight - box.scrollTop < 80 && box.scrollTop'), '生成中仍能用滚轮往下滚');
+  assert.ok(afterWheel > before + 100, '手动滚到后面的内容');
+  fs.writeFileSync(path.join(data, '_scroll-done'), '');
+  await until(() => hasText('.qa:last-child:not(:has(#pending)) .a', '完成后的文字'), '长回答完成并显示保存后的文字');
+  assert.ok(Math.abs(await scrollY() - afterWheel) < 2, '回答完成重新排版时也不抢阅读位置');
   assert.deepEqual(browserErrors, []);
-  console.log('通过：分步图吸顶、翻步位置、Markdown 与图解、模式恢复、划选追问、目录删除、复述与收藏、模型档位、主题、卡片、重命名、后台生成、停止和移动端。');
+  console.log('通过：分步图吸顶、翻步位置、流式阅读位置、Markdown 与图解、模式恢复、划选追问、目录删除、复述与收藏、模型档位、主题、卡片、重命名、后台生成、停止和移动端。');
 } finally {
   ws?.close();
   await Promise.all([shut(browser), shut(server)]);
