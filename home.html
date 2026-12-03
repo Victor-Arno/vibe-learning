@@ -3,10 +3,11 @@
 <title>Vibe Learning</title>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="/_app/theme.js"></script>
 <style>
 /* 首页：开新项目的输入框，下面是学过的项目。颜色、字体和学习页一样 */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --paper: #F2F4F7;
   --sheet: #FFFFFF;
   --ink: #16202B;
@@ -35,16 +36,15 @@
   --f-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --r: 10px;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #0F141A; --sheet: #161C24; --ink: #E3E8EE; --ink-2: #A8B2BE; --ink-3: #737E8A; --rule: #27303B;
-    --accent: #8D9CFF; --accent-ink: #0F141A; --accent-soft: #222A4D;
-    --marker: #D8B43F; --marker-ink: #171200; --sel: rgba(141, 156, 255, .32);
-    --ok: #5BC693; --ok-soft: #163126;
-    --code-bg: #1C242E;
-    --r-contains: #8D9CFF; --r-isa: #B9A4F5; --r-needs: #5CC3D1; --r-causes: #F0A35E; --r-contrast: #F2867C; --r-extends: #5BC693; --r-example: #9AA4B0;
-    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 28px rgba(0, 0, 0, .35);
-  }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #0F141A; --sheet: #161C24; --ink: #E3E8EE; --ink-2: #A8B2BE; --ink-3: #737E8A; --rule: #27303B;
+  --accent: #8D9CFF; --accent-ink: #0F141A; --accent-soft: #222A4D;
+  --marker: #D8B43F; --marker-ink: #171200; --sel: rgba(141, 156, 255, .32);
+  --ok: #5BC693; --ok-soft: #163126;
+  --code-bg: #1C242E;
+  --r-contains: #8D9CFF; --r-isa: #B9A4F5; --r-needs: #5CC3D1; --r-causes: #F0A35E; --r-contrast: #F2867C; --r-extends: #5BC693; --r-example: #9AA4B0;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 28px rgba(0, 0, 0, .35);
 }
 html, body { margin: 0; min-height: 100%; }
 *, *::before, *::after { box-sizing: border-box; }
@@ -113,7 +113,9 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
 <body class="workspace">
 <header class="vl-header"><div class="vl-header-in">
   <a href="/" class="vl-brand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5c3-1.4 6-.9 9 1.5 3-2.4 6-2.9 9-1.5v12c-3-1.4-6-.9-9 1.5-3-2.4-6-2.9-9-1.5zM12 8v12"/><path d="M18 1.5v3m-1.5-1.5h3"/></svg>Vibe Learning</a>
-  <a class="vl-header-link" href="#models" id="saved-link" hidden>思维模型 <span aria-hidden="true">↘</span></a>
+  <div class="vl-header-tools"><a class="vl-header-link" href="#models" id="saved-link" hidden>思维模型 <span aria-hidden="true">↘</span></a>
+    <select class="vl-theme-select" data-theme-select aria-label="外观主题" title="外观主题"><option value="system">跟随系统</option><option value="light">白天</option><option value="dark">黑夜</option></select>
+  </div>
 </div></header>
 <main class="home" id="home">
   <header class="course-head" id="course-head" hidden></header>
@@ -123,7 +125,9 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
     <p class="vl-subtitle">从一个问题开始，让 Codex 边讲边画。</p>
     <form class="ask-row" id="new">
       <textarea id="q" rows="1" maxlength="4000" aria-label="想学什么" placeholder="输入一个想弄懂的问题…"></textarea>
-      <div class="vl-ask-tools"><select id="home-model" class="vl-model" aria-label="选择模型"><option value="">Codex 默认</option></select>
+      <div class="vl-ask-tools"><div class="vl-model-options"><select id="home-model" class="vl-model" aria-label="选择模型"><option value="">Codex 默认</option></select>
+          <button type="button" class="vl-effort" id="home-effort" aria-haspopup="dialog" aria-label="推理强度：默认" disabled><svg viewBox="0 0 18 16" width="17" height="15" fill="currentColor" aria-hidden="true"><rect x="1" y="11" width="3" height="4" rx="1"/><rect x="5.3" y="8" width="3" height="7" rx="1"/><rect x="9.6" y="5" width="3" height="10" rx="1"/><rect x="14" y="1" width="3" height="14" rx="1"/></svg><span>默认</span></button>
+        </div>
         <button type="submit" class="send" id="go" title="开始（Enter）" aria-label="开始"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       </div>
     </form>
@@ -132,7 +136,7 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
   </section>
   <section id="projects" aria-label="我的学习">
     <div class="vl-library-head"><div><h2>我的学习</h2><p id="project-count"></p></div>
-      <div class="vl-filters"><input class="vl-search" id="search" type="search" aria-label="搜索对话" placeholder="搜索对话…"><select class="vl-sort" id="sort" aria-label="排序"><option value="recent">最近更新</option><option value="title">按名称</option></select></div>
+      <div class="vl-filters"><input class="vl-search" id="search" type="search" aria-label="搜索对话" placeholder="搜索对话…"><select class="vl-sort" id="color-filter" aria-label="按颜色筛选"><option value="">所有颜色</option><option value="unmarked">无颜色</option></select><select class="vl-sort" id="sort" aria-label="排序"><option value="recent">最近更新</option><option value="title">按名称</option></select></div>
     </div>
     <div class="list plist" id="list"></div>
   </section>
@@ -162,17 +166,37 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
     return (d.getFullYear() === new Date().getFullYear() ? '' : d.getFullYear() + ' 年 ') + (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日';
   }
   const controls = window.VibeControls;
-  const getModel = controls?.modelPicker($('home-model'), 'home-model') || (() => '');
+  const getModel = controls?.modelPicker($('home-model'), $('home-effort'), 'home-model') || (() => ({}));
   const pins = new Set((controls?.read('pins') || '').split(',').filter(Boolean));
   const pinIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m13 3 8 8-4 1-3 3v3l-2 2-8-8 2-2h3l3-3zM8 16l-5 5"/></svg>';
   const editIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 5.5 4 4M4 20l4-.8L20 7a2.8 2.8 0 0 0-4-4L4.8 15z"/></svg>';
   const live = (on) => on ? '<small class="vl-live">生成中</small>' : '';
-  // 删除、置顶、重命名是链接旁边独立的按钮，键盘和触屏都能操作。
-  const card = (t) => '<div class="pw"><a class="proj" href="/' + encodeURIComponent(t.slug) + '/"><b>' + esc(t.title) + '</b><p>' + esc(t.last || t.scope || '还没有问答') + '</p><span>' +
-    [t.count + ' 个问题', !t.answering && t.preparing ? '正在准备' : '', ago(t.at)].filter(Boolean).join(' · ') + '</span>' + live(t.answering) + '</a><div class="vl-card-tools">' +
-    '<button type="button" class="vl-action" data-pin="' + esc(t.slug) + '" aria-label="置顶" title="置顶" aria-pressed="' + pins.has(t.slug) + '">' + pinIcon + '</button>' +
-    '<button type="button" class="vl-action" data-rename="' + esc(t.slug) + '" title="重命名" aria-label="重命名">' + editIcon + '</button>' +
-    '<button type="button" class="pdel' + (delArm === t.slug ? ' arm' : '') + '" data-del="' + esc(t.slug) + '"' + (deleting.has(t.slug) ? ' disabled' : '') + '>' + delLabel(t.slug) + '</button></div></div>';
+  const palette = controls?.colors || new Map([['', '无颜色']]);
+  const storedColors = () => {
+    try { return new Map(Object.entries(JSON.parse(controls?.read('card-colors') || '{}')).filter(([, color]) => color && palette.has(color))); }
+    catch { return new Map(); }
+  };
+  let colors = storedColors();
+  const preview = (text) => {
+    const chars = [...String(text || '').replace(/\s+/g, ' ').trim()];
+    return chars.length > 72 ? chars.slice(0, 72).join('') + '…' : chars.join('');
+  };
+  const marker = (key, color) => {
+    const label = color ? '卡片颜色：' + palette.get(color) : '标记颜色';
+    return '<button type="button" class="vl-action vl-color-action" data-color-key="' + esc(key) + '" aria-haspopup="dialog" title="' + esc(label) + '" aria-label="' + esc(label) + '"><i aria-hidden="true"></i></button>';
+  };
+  // 摘要只占一行，链接与操作按钮独立；标题和生成状态共用首行。
+  function libraryCard({ key, href, title, detail, meta, answering, extra = '', stack = false }) {
+    const color = colors.get(key) || '';
+    return '<div class="pw" data-vl-color="' + esc(color) + '"><a class="proj' + (stack ? ' stack' : '') + '" href="' + esc(href) + '"><div class="vl-card-head"><b>' + esc(title) + '</b>' + live(answering) +
+      '</div><p>' + esc(preview(detail)) + '</p><span class="vl-card-meta">' + esc(meta) + '</span></a><div class="vl-card-tools">' + marker(key, color) + extra + '</div></div>';
+  }
+  const card = (t) => libraryCard({ key: t.slug, href: '/' + encodeURIComponent(t.slug) + '/', title: t.title, detail: t.last || t.scope || '还没有问答', answering: t.answering,
+    meta: [t.count + ' 个问题', !t.answering && t.preparing ? '正在准备' : '', ago(t.at)].filter(Boolean).join(' · '),
+    extra: '<button type="button" class="vl-action" data-pin="' + esc(t.slug) + '" aria-label="置顶" title="置顶" aria-pressed="' + pins.has(t.slug) + '">' + pinIcon + '</button>' +
+      '<button type="button" class="vl-action" data-rename="' + esc(t.slug) + '" title="重命名" aria-label="重命名">' + editIcon + '</button>' +
+      '<button type="button" class="pdel' + (delArm === t.slug ? ' arm' : '') + '" data-del="' + esc(t.slug) + '"' + (deleting.has(t.slug) ? ' disabled' : '') + '>' + delLabel(t.slug) + '</button>',
+  });
   // 删除要点两下：第一下变成「确定删除」，再点才删；点到别处、过 5 秒就恢复。按项目记着，每隔几秒重画列表也还在
   let delArm = null;
   let delTimer = 0;
@@ -193,6 +217,9 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
       if (!r.ok && r.status !== 404) throw new Error('delete');
       pins.delete(slug);
       controls?.write('pins', [...pins].join(','));
+      let marked = colors.delete(slug);
+      for (const m of data.models || []) if (m.slug === slug) marked = colors.delete(savedKey(m)) || marked;
+      if (marked) controls?.write('card-colors', JSON.stringify(Object.fromEntries(colors)));
       data.topics = (data.topics || []).filter((t) => t.slug !== slug);
       data.models = (data.models || []).filter((m) => m.slug !== slug);
       say('');
@@ -204,6 +231,18 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
     if (!data.course) renderModels();
   }
   document.addEventListener('click', (e) => {
+    const marker = e.target.closest('[data-color-key]');
+    if (marker) {
+      arm(null);
+      const key = marker.dataset.colorKey;
+      controls?.chooseColor(colors.get(key) || '', (color) => {
+        if (color) colors.set(key, color); else colors.delete(key);
+        controls.write('card-colors', JSON.stringify(Object.fromEntries(colors)));
+        render();
+        paintSavedColors();
+      }, () => (document.querySelector('[data-color-key="' + CSS.escape(key) + '"]') || $('color-filter')).focus());
+      return;
+    }
     const action = e.target.closest('[data-pin], [data-rename]');
     if (action?.dataset.pin) {
       const slug = action.dataset.pin;
@@ -248,17 +287,25 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
     $('project-count').textContent = ts.length + ' 个学习主题' + (ts.some((t) => t.answering) ? ' · ' + ts.filter((t) => t.answering).length + ' 个生成中' : '');
     const query = $('search').value.trim().toLocaleLowerCase();
     const matches = (t) => [t.title, t.last, t.scope, t.course?.name].some((v) => v && v.toLocaleLowerCase().includes(query));
-    const visible = items.filter((item) => !query || (item.group ? item.lessons.some(matches) : matches(item)));
+    const filter = $('color-filter').value;
+    const visible = items.filter((item) => {
+      const color = colors.get(item.group ? 'course:' + item.group.id : item.slug) || 'unmarked';
+      return (!filter || filter === color) && (!query || (item.group ? item.lessons.some(matches) : matches(item)));
+    });
     visible.sort((a, b) => (Number(pins.has(b.slug)) - Number(pins.has(a.slug))) || ($('sort').value === 'title' ? (a.group?.name || a.title).localeCompare(b.group?.name || b.title, 'zh-CN') : 0));
     const next = visible.map((it) => {
       if (!it.group) return card(it);
       const ls = it.lessons;
       const n = asked(ls);
-      return '<a class="proj stack" href="' + courseUrl(it.group) + '"><b>' + esc(it.group.name) + '</b><p>' + esc(it.group.teacher) + '</p><span>' +
-        [ls.length + ' 集', n ? n + ' 个问题' : '', ago(ls[0].at)].filter(Boolean).join(' · ') + '</span>' + live(ls.some((t) => t.answering)) + '</a>';
-    }).join('') || '<p class="vl-empty">' + (query ? '没有匹配的对话。' : '还没有学习记录。') + '</p>';
+      return libraryCard({ key: 'course:' + it.group.id, href: courseUrl(it.group), title: it.group.name, detail: it.group.teacher, stack: true,
+        meta: [ls.length + ' 集', n ? n + ' 个问题' : '', ago(ls[0].at)].filter(Boolean).join(' · '), answering: ls.some((t) => t.answering) });
+    }).join('') || '<p class="vl-empty">' + (query || filter ? '没有匹配的对话。' : '还没有学习记录。') + '</p>';
+    updateCards(next);
+  }
+  function updateCards(next) {
     if (next !== listHTML) { $('list').innerHTML = next; listHTML = next; }
   }
+
   // 一门课的页：按第几集排，一集一张卡片
   function renderCourse(ts) {
     const ls = ts.filter((t) => t.course && t.course.id === data.course).sort((a, b) => (a.course.no || 0) - (b.course.no || 0));
@@ -271,10 +318,16 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
     $('course-head').innerHTML = '<a class="back" href="/"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>我的学习</a>' +
       '<h1>' + esc(c.name) + '</h1><p>' + [c.teacher, ls.length ? ls.length + ' 集' : '', hours(ls)].filter(Boolean).map(esc).join(' · ') + '</p>';
     $('projects').hidden = false;
-    $('list').innerHTML = ls.length ? ls.map((t) => '<a class="proj" href="/' + encodeURIComponent(t.slug) + '/"><small>' + esc(['第 ' + t.course.no + ' 集', t.course.duration.replace(/:\d\d$/, '')].filter(Boolean).join(' · ')) + '</small><b>' + esc(t.title.replace(/^[A-Za-z]+\d+\s+/, '')) + '</b><p>' + esc(t.scope) + '</p><span>' +
-      [t.count ? t.count + ' 个问题' : '', ago(t.at)].filter(Boolean).join(' · ') + '</span>' + live(t.answering) + '</a>').join('') : '<p class="status">这门课还没有内容。</p>';
+    updateCards(ls.length ? ls.map((t) => libraryCard({ key: t.slug, href: '/' + encodeURIComponent(t.slug) + '/',
+      title: t.title.replace(/^[A-Za-z]+\d+\s+/, ''), detail: t.scope, answering: t.answering,
+      meta: ['第 ' + t.course.no + ' 集', t.course.duration.replace(/:\d\d$/, ''), t.count ? t.count + ' 个问题' : '', ago(t.at)].filter(Boolean).join(' · '),
+    })).join('') : '<p class="status">这门课还没有内容。</p>');
   }
   let listHTML;
+  for (const [id, label] of palette) if (id) $('color-filter').add(new Option(label, id));
+  $('color-filter').addEventListener('change', render);
+  function syncColors() { colors = storedColors(); render(); paintSavedColors(); }
+  addEventListener('storage', (e) => { if (e.key === 'vl.card-colors' || e.key === null) syncColors(); });
   $('sort').value = controls?.read('sort') === 'title' ? 'title' : 'recent';
   $('sort').addEventListener('change', () => { controls?.write('sort', $('sort').value); render(); });
   $('search').addEventListener('input', render);
@@ -303,6 +356,17 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
       svg.querySelectorAll('*').forEach((el) => { for (const a of [...el.attributes]) { const v = fix(a.value); if (v !== a.value) el.setAttribute(a.name, v); } });
     });
   }
+  const savedKey = (m) => 'saved:' + m.slug + ':' + m.qa + ':' + m.i;
+  function paintSavedColors() {
+    $('mlist').querySelectorAll('.vl-saved-card').forEach((card) => {
+      const button = card.querySelector('[data-color-key]');
+      const color = colors.get(button.dataset.colorKey) || '';
+      const label = color ? '卡片颜色：' + palette.get(color) : '标记颜色';
+      card.dataset.vlColor = color;
+      button.title = label;
+      button.setAttribute('aria-label', label);
+    });
+  }
   let modelSig = '';
   function renderModels() {
     const ms = data.models || [];
@@ -311,9 +375,10 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
     modelSig = sig;
     $('models').hidden = !ms.length;
     $('saved-link').hidden = !ms.length;
-    $('mlist').innerHTML = ms.map((m) => '<a class="model" href="/' + encodeURIComponent(m.slug) + '/#t=' + encodeURIComponent(m.thread) + '&q=' + encodeURIComponent(m.qa) + '&i=' + m.i + '" title="' + esc(m.alt) + '">' +
-      '<div class="dw">' + drawing(m.svg) + '</div><b>' + esc(m.title || '思维模型') + '</b><span>' + [esc(m.project), ago(m.at)].filter(Boolean).join(' · ') + '</span></a>').join('');
+    $('mlist').innerHTML = ms.map((m) => '<div class="vl-saved-card"><a class="model" href="/' + encodeURIComponent(m.slug) + '/#t=' + encodeURIComponent(m.thread) + '&q=' + encodeURIComponent(m.qa) + '&i=' + m.i + '" title="' + esc(m.alt) + '">' +
+      '<div class="dw">' + drawing(m.svg) + '</div><b>' + esc(m.title || '思维模型') + '</b><span>' + [esc(m.project), ago(m.at)].filter(Boolean).join(' · ') + '</span></a><div class="vl-card-tools">' + marker(savedKey(m), colors.get(savedKey(m))) + '</div></div>').join('');
     fixIds($('mlist'));
+    paintSavedColors();
   }
   if (!data.course) renderModels();
 
@@ -347,12 +412,12 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
     $('go').disabled = true;
     say('');
     try {
-      const r = await fetch('/api/new', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q: text, model: getModel() }) });
+      const r = await fetch('/api/new', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q: text, ...getModel() }) });
       const j = await r.json();
       if (!r.ok || !j.slug) throw new Error(j.error || 'new');
       location.href = '/' + encodeURIComponent(j.slug) + '/';
-    } catch {
-      say(location.protocol === 'file:' ? '没连上本机服务。' : '没开成，再试一次。');
+    } catch (error) {
+      say(error.message === 'effort' ? '当前模型不支持这档推理强度。改用默认档位后再试。' : location.protocol === 'file:' ? '没连上本机服务。' : '没开成，再试一次。');
       busy = false;
       $('go').disabled = false;
     }
@@ -371,7 +436,7 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
     } catch { /* 服务暂时连不上，下一轮再试 */ }
   }
   setInterval(poll, 2000);
-  window.addEventListener('pageshow', () => { if (busy) { busy = false; $('go').disabled = !q.value.trim(); } poll(); });
+  window.addEventListener('pageshow', (e) => { if (e.persisted) syncColors(); if (busy) { busy = false; $('go').disabled = !q.value.trim(); } poll(); });
 })();
 </script>
 </body>

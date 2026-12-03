@@ -36,6 +36,10 @@ const get = (suffix) => fetch(base + suffix).then((r) => r.json());
 const fixtureTopic = { schema: 2, slug: 'older-topic', title: '旧对话', scope: '其他学习内容', createdAt: '2025-01-01T00:00:00.000Z' };
 fs.mkdirSync(path.join(data, fixtureTopic.slug), { recursive: true });
 fs.writeFileSync(path.join(data, fixtureTopic.slug, 'topic.json'), JSON.stringify(fixtureTopic));
+const fixtureQa = { id: 'saved-diagram', at: fixtureTopic.createdAt, q: '收藏一张图', blocks: [{ t:'view', kind:'draw', title:'已收藏的图', alt:'一个方块',
+  svg:'<svg viewBox="0 0 60 60"><rect x="10" y="10" width="40" height="40" fill="#6c7eff"/></svg>', kept: fixtureTopic.createdAt }] };
+fs.mkdirSync(path.join(data, fixtureTopic.slug, 'data', 'qa'), { recursive: true });
+fs.writeFileSync(path.join(data, fixtureTopic.slug, 'data', 'qa', fixtureQa.id + '.json'), JSON.stringify(fixtureQa));
 fs.mkdirSync(bin);
 fs.writeFileSync(path.join(bin, 'codex'), `#!${process.execPath}\n` + String.raw`
 const rl = require('node:readline');
@@ -43,22 +47,29 @@ if (process.argv[2] === 'mcp') { console.log('[]'); process.exit(0); }
 const send = (x) => console.log(JSON.stringify(x));
 const ok = (id, result) => send({id, result});
 const note = (method, params) => send({method, params: { threadId: 'test-thread', ...params }});
-let model;
+let model, threadEffort;
 rl.createInterface({ input: process.stdin }).on('line', (line) => {
   const m = JSON.parse(line);
   if (m.method === 'initialize') ok(m.id, {});
-  if (m.method === 'config/read') ok(m.id, {config: {model: 'test-default', model_provider: 'test', model_catalog_json: 'fixture.json'}});
-  if (m.method === 'model/list') ok(m.id, {data: [{model:'test-default', displayName:'默认测试模型'}, {model:'test-alt', displayName:'备用测试模型'}]});
+  if (m.method === 'config/read') ok(m.id, {config: {model: 'test-default', model_reasoning_effort: 'medium', model_provider: 'test', model_catalog_json: 'fixture.json'}});
+  if (m.method === 'model/list') {
+    const levels = (...ids) => ids.map((reasoningEffort) => ({reasoningEffort}));
+    ok(m.id, {data: [
+      {model:'test-default', displayName:'默认测试模型', supportedReasoningEfforts:levels('medium', 'low'), defaultReasoningEffort:'medium'},
+      {model:'test-alt', displayName:'备用测试模型', supportedReasoningEfforts:levels('ultra', 'high', 'xhigh'), defaultReasoningEffort:'high'},
+    ]});
+  }
   if (m.method === 'thread/start') {
     model = m.params.model || 'test-default';
-    ok(m.id, {approvalPolicy: 'never', sandbox: {type:'readOnly'}, thread: {id:'test-thread'}, model});
+    threadEffort = model === 'test-alt' ? 'high' : 'medium';
+    ok(m.id, {approvalPolicy: 'never', sandbox: {type:'readOnly'}, thread: {id:'test-thread'}, model, reasoningEffort:threadEffort});
   }
   if (m.method === 'turn/start') {
     ok(m.id, { turn: { id: 'turn-1' }});
     const prompt = m.params.input[0].text;
     const prep = prompt.includes('【他在首页写的第一句话】');
     const answer = prep ? JSON.stringify({title:'模型生成标题', scope:'测试范围'}) : [
-      JSON.stringify({t:'text', md:'测试回答，使用 '+model+'。'}),
+      JSON.stringify({t:'text', md:'测试回答，使用 '+model+'。请求档位：'+(m.params.effort || '未指定')+'。'}),
       JSON.stringify({t:'view', kind:'draw', title:'测试图', alt:'小方块', svg:'<svg viewBox="0 0 60 60"><rect x="10" y="10" width="40" height="40" fill="#6c7eff"/></svg>'}),
     ].join('\n');
     if (!prep) note('item/agentMessage/delta', {itemId:'answer', delta: answer.split('\n')[0]+'\n'});
@@ -108,10 +119,14 @@ try {
   const exists = (css) => ev('!!document.querySelector(' + JSON.stringify(css) + ')');
   const click = (css) => ev('document.querySelector(' + JSON.stringify(css) + ').click()');
   const fill = (css, value, type = 'input') => ev(`(()=>{const el=document.querySelector(${JSON.stringify(css)}); el.value=${JSON.stringify(value)}; el.dispatchEvent(new Event(${JSON.stringify(type)},{bubbles:true}));})()`);
+  const themed = (mode, rgb) => ev(`document.documentElement.dataset.theme === ${JSON.stringify(mode)} && getComputedStyle(document.body).backgroundColor === ${JSON.stringify(rgb)}`);
+  const post = (suffix, body) => fetch(base + suffix, {method:'POST', headers:{'Content-Type':'application/json', Origin:base}, body:JSON.stringify(body)});
+  const key = (key, code) => send('Input.dispatchKeyEvent', {type:'keyDown', key, code:key, windowsVirtualKeyCode:code});
   const nav = (suffix) => send('Page.navigate', { url: base + suffix });
   async function shot(name) {
     if (!screenshots) return;
     fs.mkdirSync(screenshots, { recursive: true });
+    await nap(280); // 让主题和滑块的过渡到达最终位置再截屏。
     const { data: image } = await send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(screenshots, name + '.png'), Buffer.from(image, 'base64'));
   }
@@ -120,13 +135,36 @@ try {
   await send('Emulation.setEmulatedMedia', {features:[{name:'prefers-color-scheme', value:'dark'}]});
   await nav('/');
   await until(() => exists('#home-model option[value=test-alt]'), '加载 Codex 模型目录');
+  const catalog = await get('/api/chat-models');
+  assert.equal(catalog.currentEffort, 'medium');
+  assert.deepEqual(catalog.models.find((m) => m.id === 'test-alt').efforts, ['high', 'xhigh', 'ultra']);
+  assert.equal(await themed('dark', 'rgb(15, 20, 26)'), true);
+  await fill('[data-theme-select]', 'light', 'change');
+  assert.equal(await themed('light', 'rgb(242, 244, 247)'), true);
   await fill('#home-model', 'test-alt', 'change');
-  await fill('#q', '后台测试：用图解释三个状态');
+  assert.equal(await ev('document.querySelector("#home-effort span").textContent'), '默认 · 高');
+  await click('#home-effort');
+  const slider = 'dialog[open] input[type=range]';
+  await until(() => exists(slider), '首页打开推理强度');
+  assert.equal(await ev(`document.querySelector('${slider}').max`), '2');
+  assert.equal(await ev('parseFloat(getComputedStyle(document.querySelector(".vl-eff-handle")).transitionDuration) > 0'), true);
+  await key('End', 35);
+  assert.equal(await ev(`document.querySelector('${slider}').getAttribute('aria-valuetext')`), '最高');
+  await shot('workspace-effort-light');
+  await click('[data-eff-done]');
+  const badNew = await post('/api/new', {q: '不创建这个对话', model:'test-alt', effort:'low'});
+  assert.equal(badNew.status, 400);
+  assert.deepEqual(await badNew.json(), {error:'effort'});
+  const longPrompt = '后台测试：用图解释三个状态\n\n' + '这里是一段刻意写得很长的说明。'.repeat(12) + '末尾唯一词';
+  await fill('#q', longPrompt);
   await click('#go');
   const slug = await until(() => ev(`document.querySelector('#pending') && location.pathname.split('/')[1]`), '进入新对话时已经生成');
   const askUrl = `/${slug}/api/ask`;
   const first = (await get(askUrl)).job;
   assert.equal(first.model, 'test-alt');
+  assert.equal(first.effort, 'ultra');
+  assert.equal(await themed('light', 'rgb(242, 244, 247)'), true);
+  assert.equal(await ev('document.querySelector("[data-theme-select]").value'), 'light');
   assert.equal(first.state, 'running');
   assert.equal((await get(askUrl + `?id=${first.id}&rev=${first.rev}`)).unchanged, true);
   await click('#btn-rename');
@@ -150,14 +188,59 @@ try {
     const { job } = await get(askUrl);
     return job.state === 'done' ? job : null;
   }, '页面离开期间生成并保存');
-  assert.equal(JSON.parse(fs.readFileSync(path.join(data, slug, 'topic.json'))).title, '已经手动命名');
+  const topic = JSON.parse(fs.readFileSync(path.join(data, slug, 'topic.json')));
+  assert.equal(topic.title, '已经手动命名');
+  assert.equal(topic.effort, 'ultra');
   const file = path.join(data, slug, 'data', 'qa', first.id + '.json');
   const saved = JSON.parse(fs.readFileSync(file));
   assert.equal(saved.model, 'test-alt');
+  assert.equal(saved.effort, 'ultra');
+  assert.match(saved.blocks[0].md, /请求档位：ultra/);
   assert.equal(saved.blocks.length, 2);
   assert.equal(saved.id, finished.qa.id);
 
   await until(() => exists(`button[data-pin="${slug}"]`), '首页显示卡片控件');
+  await until(() => exists(`a[href="/${slug}/"] p`), '首页显示问题摘要');
+  const preview = await ev(`(()=>{
+    const p = document.querySelector('a[href="/${slug}/"] p');
+    return {text:p.textContent, height:p.closest('.proj').getBoundingClientRect().height, ellipsis:getComputedStyle(p).textOverflow};
+  })()`);
+  assert.equal(preview.ellipsis, 'ellipsis');
+  assert.ok(preview.text.endsWith('…') && [...preview.text].length <= 73 && !preview.text.includes('末尾唯一词'));
+  assert.ok(preview.height <= 108, '首页卡片应保持紧凑');
+  await fill('#search', '末尾唯一词');
+  assert.equal(await ev('document.querySelectorAll("#list .proj").length'), 1);
+  await fill('#search', '');
+  const mark = (id) => `button[data-color-key="${id}"]`;
+  const savedMark = mark('saved:' + fixtureTopic.slug + ':' + fixtureQa.id + ':0');
+  const cardColor = (selector) => ev(`document.querySelector(${JSON.stringify(selector)})?.closest('[data-vl-color]').dataset.vlColor`);
+  const selectColor = async (selector, color) => {
+    await click(selector);
+    const swatch = `dialog[open] button[data-vl-color="${color}"]`;
+    await until(() => exists(swatch), '打开卡片调色板');
+    await click(swatch);
+  };
+  await selectColor(mark(slug), 'violet');
+  await selectColor(savedMark, 'sky');
+  assert.equal(await cardColor(mark(slug)), 'violet');
+  assert.equal(await cardColor(savedMark), 'sky');
+  assert.equal(await ev(`getComputedStyle(document.querySelector('a[href="/${slug}/"]')).borderInlineStartWidth`), '3px');
+  await fill('#color-filter', 'violet', 'change');
+  assert.equal(await ev('document.querySelectorAll("#list .proj").length'), 1);
+  assert.equal(await exists(mark(slug)), true);
+  await fill('#color-filter', 'unmarked', 'change');
+  assert.equal(await exists(mark(slug)), false);
+  await fill('#color-filter', '', 'change');
+  await nav('/?check=theme-and-color');
+  await until(() => ev('location.search === "?check=theme-and-color" && !!document.querySelector("#color-filter")'), '重开首页');
+  assert.equal(await themed('light', 'rgb(242, 244, 247)'), true);
+  assert.equal(await cardColor(mark(slug)), 'violet');
+  assert.equal(await cardColor(savedMark), 'sky');
+  await fill('[data-theme-select]', 'dark', 'change');
+  assert.equal(await themed('dark', 'rgb(15, 20, 26)'), true);
+  await shot('workspace-home-colors-dark');
+  await selectColor(mark(slug), '');
+  assert.equal(await cardColor(mark(slug)), '');
   await click(`button[data-pin="${slug}"]`);
   await fill('#sort', 'title', 'change');
   assert.equal(await ev(`document.querySelector('#list [data-pin]').getAttribute('aria-pressed')`), 'true');
@@ -173,25 +256,68 @@ try {
   await until(() => exists('#qa-' + first.id + ' .view-fig'), '重新进入时显示已保存的图');
   assert.equal(await ev(`document.querySelectorAll('#qa-${first.id}').length`), 1);
   await until(() => exists('#chat-model option[value=test-default]'), '对话框旁有模型选择');
+  assert.equal(await themed('dark', 'rgb(15, 20, 26)'), true);
+  assert.equal(await ev('document.querySelector("#chat-effort span").textContent'), '最高');
+  assert.match(await ev(`document.querySelector('#qa-${first.id} .qa-model')?.textContent`), /最高推理/);
   await fill('#chat-model', 'test-default', 'change');
-  await fill('#ask-input', '测试恢复后切换模型');
+  assert.equal(await ev('document.querySelector("#chat-effort span").textContent'), '默认 · 中');
+  const badAsk = await post(askUrl, {id:'invalid-effort', q:'test', prompt:'test', model:'test-default', effort:'ultra'});
+  assert.equal(badAsk.status, 400);
+  assert.deepEqual(await badAsk.json(), {error:'effort'});
+  await click('#chat-effort');
+  await key('Home', 36);
+  assert.equal(await ev(`document.querySelector('${slider}').getAttribute('aria-valuetext')`), '低');
+  await click('[data-eff-done]');
+  await fill('#ask-input', '测试恢复后切换模型和档位');
   await click('#btn-send');
   const second = await until(async () => { const {job} = await get(askUrl); return job.id !== first.id && job; }, '服务端启动第二个请求');
   assert.equal(second.model, 'test-default');
+  assert.equal(second.effort, 'low');
   await send('Page.reload');
   await until(() => exists('#pending'), '刷新后恢复同一条回答');
+  const secondDone = await until(async () => { const {job} = await get(askUrl); return job.state === 'done' && job; }, '第二个请求完成');
+  assert.equal(secondDone.qa.effort, 'low');
+  assert.match(secondDone.qa.blocks[0].md, /请求档位：low/);
+  await until(() => ev('!document.querySelector("#btn-send").hidden'), '页面恢复输入框');
+  assert.equal(await ev('document.querySelector("#chat-effort span").textContent'), '低');
+  await click('#chat-effort');
+  await click('[data-eff-default]');
+  assert.equal(await ev('document.querySelector("#chat-effort span").textContent'), '默认 · 中');
+  await click('[data-eff-done]');
+  await fill('#ask-input', '停止后恢复输入的测试');
+  await click('#btn-send');
+  const third = await until(async () => { const {job} = await get(askUrl); return job.id !== second.id && job; }, '服务端启动默认档位请求');
+  assert.equal(third.effort, '');
   await click('#btn-stop');
   await until(async () => (await get(askUrl)).job.state === 'cancelled', '只在点停止时取消');
-  await until(() => ev(`document.querySelector('#ask-input')?.value === '测试恢复后切换模型'`), '停止后恢复输入');
-  assert.equal(fs.readdirSync(path.dirname(file)).filter((f) => f.endsWith('.json')).length, 1);
+  await until(() => ev(`document.querySelector('#ask-input')?.value === '停止后恢复输入的测试'`), '停止后恢复输入');
+  assert.equal(fs.readdirSync(path.dirname(file)).filter((f) => f.endsWith('.json')).length, 2);
   await shot('workspace-chat');
   await send('Emulation.setDeviceMetricsOverride', {width:390,height:844,deviceScaleFactor:1,mobile:true});
   await nav('/');
   await until(() => exists('#home-model'), '移动端页面');
   assert.equal(await ev('document.documentElement.scrollWidth <= innerWidth'), true);
+  await fill('[data-theme-select]', 'system', 'change');
+  await send('Emulation.setEmulatedMedia', {features:[{name:'prefers-color-scheme', value:'light'},{name:'prefers-reduced-motion',value:'reduce'}]});
+  await until(() => themed('light', 'rgb(242, 244, 247)'), '跟随系统变化到白天');
   await shot('workspace-mobile');
+  await nav(`/${slug}/`);
+  await until(() => exists('#chat-effort:not(:disabled)'), '移动端对话模型和推理强度可用');
+  assert.equal(await ev(`(()=>{
+    const box = document.querySelector('#chat-effort').getBoundingClientRect();
+    return box.right <= innerWidth && box.left >= 0 && document.documentElement.scrollWidth <= innerWidth;
+  })()`), true);
+  assert.ok(await ev('document.querySelector("#crumbs").clientWidth >= 80'), '手机顶栏给对话名称保留宽度');
+  await click('#chat-effort');
+  assert.equal(await ev('parseFloat(getComputedStyle(document.querySelector(".vl-eff-handle")).transitionDuration)'), 0);
+  await click('[data-eff-done]');
+  await shot('workspace-chat-mobile');
+  await send('Emulation.setDeviceMetricsOverride', {width:320,height:700,deviceScaleFactor:1,mobile:true});
+  await nav('/?check=narrow');
+  await until(() => ev('location.search === "?check=narrow" && !!document.querySelector(".vl-saved-card")'), '窄屏首页含收藏卡片');
+  assert.equal(await ev('document.documentElement.scrollWidth <= innerWidth'), true);
   assert.deepEqual(browserErrors, []);
-  console.log('通过：模型选择、重命名与自动标题并行、搜索、置顶、后台生成、恢复、停止和移动端。');
+  console.log('通过：真实请求档位参数与保存、主题切换、卡片颜色与筛选、摘要省略、重命名、后台生成、恢复、停止和移动端。');
 } finally {
   ws?.close();
   await Promise.all([shut(browser), shut(server)]);

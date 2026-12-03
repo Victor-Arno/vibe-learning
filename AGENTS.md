@@ -20,7 +20,7 @@
 - **打开**：点「Vibe Learning」图标，或者 `node serve.mjs`，服务没开就在后台启动，再打开 `http://127.0.0.1:4178/`。
 - **开新项目**：`POST /api/new` 建好 `<项目>/topic.json`，立即启动第一问，同时后台开题。页面进入该项目时自动接回第一问。开题完成不会覆盖手动设置的名称。
 - **提问**：`template.html` 的 `buildPrompt()` 拼出问题和学习上下文，交给 `POST api/ask`。本机服务持有任务并调用 `codex-agent.mjs`，页面用 `GET api/ask` 取得最新进度，显式调用 `POST api/stop` 才取消。完成后服务直接写入 `data/qa/<id>.json`。
-- **模型与权限**：默认用本机 Codex 配置；用户可以选择模型 ID。不执行命令，不读写本机文件，不加载 MCP 服务，也不批准追加权限。可以上网查资料；应用自行保存学习数据。
+- **模型与权限**：默认用本机 Codex 配置；用户可以选择模型 ID 及其支持的推理档位。不执行命令，不读写本机文件，不加载 MCP 服务，也不批准追加权限。可以上网查资料；应用自行保存学习数据。
 - **页面自己更新**：每两秒检查 `api/rev`。代码更新时在不打断输入的情况下刷新；项目或问答变化时重新取。首页也定期更新列表和生成状态。
 
 ## 文件
@@ -33,7 +33,8 @@
 | `serve.mjs` | 本机服务，也是命令行：`node serve.mjs` 打开首页，`node serve.mjs <项目>` 打开某个项目，`stop` 关掉，`run` 前台运行。首页、开新项目（后台开题）、学习页、存取问答、提问都在这里 |
 | `codex-agent.mjs` | 查询模型目录，以受限方式启动回答 |
 | `answer.mjs` | 浏览器与服务共用的回答解析规则 |
-| `workspace.css`、`controls.js` | 工作台样式、模型选择和重命名控件 |
+| `workspace.css`、`controls.js` | 工作台样式、模型与推理档位、卡片颜色和重命名控件 |
+| `theme.js` | 样式加载前恢复浏览器主题，支持手动切换和跟随系统 |
 | `render.mjs` | 现场把 `topic.json` 和回答格式填进 `template.html`；首页的项目列表；检查一个项目的数据格式 |
 | `template.html` | 学习页，所有项目共用，不为某个项目改它。AI 画的 SVG 在这里清理（去掉脚本和外部资源、给 id 加前缀）后放进页面 |
 | `home.html` | 首页：开新项目、学过的项目、收进来的思维模型 |
@@ -41,6 +42,7 @@
 | `topic-spec.md` | 开题：新项目建好后，后台的 AI 照它起标题、写底稿、想接着问的问题 |
 | `schema.md` | 数据目录、`topic.json`、`data/qa/` 的格式 |
 | `check.mjs` | `node check.mjs <项目目录>`：查数据格式，再用无头 Chrome 打开学习页，宽屏、中等窗口、大屏、手机各一次，把各项交互都点一遍 |
+| `workspace-check.mjs` | `node check.mjs --workspace`：用临时数据和 Codex 替身验证工作台与生成任务，不花额度 |
 | `e2e.mjs` | `node e2e.mjs <服务地址> <一句话> <截图目录>`：用 Chrome 调试协议按真实时间走一遍「首页写一句话 → 跳进新项目 → 等回答写完」，会真的花一次回答的额度 |
 | `mac/make-app.mjs` | `node mac/make-app.mjs [文件夹]`：做「Vibe Learning.app」，点它等于运行 `node serve.mjs`。应用里记着 node、这个文件夹的位置和做的时候的 PATH；每次打开从登录 shell 里取代理设置交给 Codex。名字不要改：改了，用户桌面上的快捷方式会失效 |
 | `mac/icon.svg`、`mac/icon.icns` | 应用的图标。改了 `icon.svg`，用无头 Chrome 截成 1024 的透明 PNG，`sips` 缩成各个尺寸，`iconutil` 生成 `icon.icns`。图里不要自带阴影，系统会加 |

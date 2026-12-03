@@ -102,6 +102,16 @@ window.addEventListener('error', (e) => window.__VL_ERRORS.push(String(e.message
 const runner = `<script>
 (() => {
   const out = [];
+  // 标记底色随页面主题变化，取同一主题下红色标记的实际值。
+  const redFill = () => {
+    const sample = document.createElement('span');
+    sample.dataset.tag = 'red';
+    sample.style.backgroundColor = 'var(--tc)';
+    document.body.append(sample);
+    const color = getComputedStyle(sample).backgroundColor;
+    sample.remove();
+    return color;
+  };
   const name = (el) => el.tagName.toLowerCase() + (typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\\s+/).join('.') : '');
   const text = (el) => (el.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 40);
   const pageScroll = (where) => {
@@ -376,9 +386,8 @@ const runner = `<script>
           if (!document.querySelector('#main .thread-head[data-tag="red"]')) out.push({ where: '颜色', kind: '标了红，页顶没变红', detail: '' });
           if (!document.querySelector('#stream .trail li.now[data-tag="red"]') || !document.querySelector('#stream .toc-i[data-go="zz-t1"][data-tag="red"]')) out.push({ where: '颜色', kind: '标了红，路径或目录里这一页没变红', detail: '' });
           // 页顶引用那段放进一个淡红色块；页面背景不动，也不用渐变
-          const RED = 'rgb(254, 235, 236)';
           const hd = getComputedStyle(document.querySelector('#main .thread-head'));
-          if (hd.backgroundColor !== RED) out.push({ where: '颜色', kind: '标了红，页顶引用那段没放进淡红色块', detail: hd.backgroundColor });
+          if (hd.backgroundColor !== redFill()) out.push({ where: '颜色', kind: '标了红，页顶引用那段没放进淡红色块', detail: hd.backgroundColor });
           const sc = getComputedStyle(document.getElementById('stream-scroll'));
           if (sc.backgroundColor !== 'rgba(0, 0, 0, 0)' || sc.backgroundImage !== 'none') out.push({ where: '颜色', kind: '标了色的页，整个页面背景也变了色', detail: sc.backgroundColor + ' ' + sc.backgroundImage.slice(0, 40) });
         }
@@ -410,7 +419,7 @@ const runner = `<script>
       // 颜色：页顶标的红，地图里那一页整块是淡红；在地图里给另一页标绿，地图不关、就地变绿
       const rb = mv.querySelector('.mblock[data-t="zz-t1"][data-tag="red"]');
       if (!rb) out.push({ where: '颜色', kind: '页顶标的红，地图里没显示', detail: '' });
-      else if (getComputedStyle(rb).backgroundColor !== 'rgb(254, 235, 236)') out.push({ where: '颜色', kind: '地图里标了红的那一页，没有整块上色', detail: '' });
+      else if (getComputedStyle(rb).backgroundColor !== redFill()) out.push({ where: '颜色', kind: '地图里标了红的那一页，没有整块上色', detail: '' });
       const mp = mv.querySelector('.mcpick[data-cpick="zz-t2"]');
       if (!mp) out.push({ where: '颜色', kind: '地图里的块没有标颜色的小圆圈', detail: '' });
       else {
@@ -429,7 +438,7 @@ const runner = `<script>
       if (!document.getElementById('mapview').hidden) out.push({ where: '地图', kind: '点了一行没关', detail: '' });
       if (document.querySelector('#main .thread-head') || !document.querySelector('#main .qa[data-qa="zz-check"]')) out.push({ where: '地图', kind: '点问题没跳回它那一页', detail: '' });
       if (!document.querySelector('#rail .card[data-t="zz-t1"][data-tag="red"]') || !document.querySelector('#main .cm[data-t="zz-t1"][data-tag="red"]')) out.push({ where: '颜色', kind: '标了红的备注，卡片或原文里划线的那段没变红', detail: '' });
-      else if (getComputedStyle(document.querySelector('#rail .card[data-t="zz-t1"]')).backgroundColor !== 'rgb(254, 235, 236)') out.push({ where: '颜色', kind: '标了红的卡片，没有整块上色', detail: '' });
+      else if (getComputedStyle(document.querySelector('#rail .card[data-t="zz-t1"]')).backgroundColor !== redFill()) out.push({ where: '颜色', kind: '标了红的卡片，没有整块上色', detail: '' });
       if (document.getElementById('stream-scroll').dataset.tag) out.push({ where: '颜色', kind: '回到没标色的开头那一页，背景还带着颜色', detail: '' });
       pageScroll('来回跳之后');
       // 点一处已有的标记：要出「取消标记」，松开鼠标后的那次检查不能把工具条收回去

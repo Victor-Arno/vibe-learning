@@ -26,6 +26,7 @@
   "schema": 2,
   "titleEdited": true,                  // 可选：用户手动改过名称，开题不覆盖
   "model": "provider/model",           // 可选：创建项目时指定的模型 ID
+  "effort": "high",                    // 可选：创建项目时显式选择的档位，作为对话的初始选择
   "slug": "mvs1j7ovsvz",             // 小写字母、数字、连字符；和目录名一样
   "title": "VS Code 怎么用",          // 主题名，短
   "scope": "这次想弄懂什么，一句话",
@@ -69,6 +70,7 @@
     { "t": "view", "kind": "flow", "…": "…" }
   ],
   "model": "provider/model",           // 可选：该回答使用的模型 ID
+  "effort": "high",                    // 可选：该回答实际使用的推理档位，已知时才记录
   "interrupted": true,                 // 可选：回答中途断了，存下的是收到的部分
   "marks": [                           // 可选：学习者在这个回答里标黄的地方
     { "start": 12, "end": 40, "text": "标记的原文" }  // 在回答文字（textContent）里的位置；对不上时按原文找

@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { HERE, SLUG, embed, renderTopic, codeRev, listTopics, listModels } from './render.mjs';
-import { readModels, startAgent, validModel } from './codex-agent.mjs';
+import { readModels, startAgent, validModel, validEffort } from './codex-agent.mjs';
 import { scan, toBlocks } from './answer.mjs';
 
 // 数据目录和端口：环境变量 VIBE_LEARNING_HOME、VIBE_LEARNING_PORT 可以换（VISUAL_LEARNING_* 是旧名字，也认）
@@ -40,6 +40,16 @@ const RUNS = new Map();
 const ANSWERS = new Map();
 let modelCache;
 let modelExpires = 0;
+function chatModels() {
+  if (Date.now() >= modelExpires) { modelExpires = Date.now() + 60000; modelCache = readModels(); }
+  return modelCache;
+}
+async function allowsEffort(model, effort) {
+  if (effort === '') return true;
+  if (!validEffort(effort)) return false;
+  const catalog = await chatModels();
+  return catalog.models.find((m) => m.id === (model || catalog.current))?.efforts.includes(effort) ?? false;
+}
 // 学习者是谁：数据目录下 profile.json 的 learner；没写就用这个
 const DEFAULT_LEARNER = '没有特别说明。当他从零学起：讲真概念、真术语，每个术语紧跟一句大白话；图上的字写成完整的话，不用暗号式的缩写。';
 
@@ -130,7 +140,7 @@ async function handle(req, res) {
   if (url.pathname === '/__vl') return json(res, 200, { app: APP, pid: process.pid, code: CODE });
   // 页面用的几个开源库（Markdown、清理 HTML、公式），放在本机，不从网上取
   if (url.pathname.startsWith('/_vendor/') && req.method === 'GET') return sendVendor(res, url.pathname.slice(9));
-  const asset = { '/_app/controls.js': ['controls.js', 'text/javascript'], '/_app/workspace.css': ['workspace.css', 'text/css'] }[url.pathname];
+  const asset = { '/_app/controls.js': ['controls.js', 'text/javascript'], '/_app/theme.js': ['theme.js', 'text/javascript'], '/_app/workspace.css': ['workspace.css', 'text/css'] }[url.pathname];
   if (asset && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': asset[1] + '; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
     return res.end(fs.readFileSync(path.join(HERE, asset[0])));
@@ -148,8 +158,7 @@ async function handle(req, res) {
   }
   if (parts[0] === 'api') {
     if (req.method === 'GET' && parts[1] === 'chat-models') {
-      if (Date.now() >= modelExpires) { modelExpires = Date.now() + 60000; modelCache = readModels(); }
-      return json(res, 200, await modelCache);
+      return json(res, 200, await chatModels());
     }
     if (req.method === 'GET' && parts[1] === 'home') return json(res, 200, homeData());
     if (req.method === 'POST' && parts[1] === 'new') return newTopic(req, res);
@@ -265,6 +274,8 @@ async function newTopic(req, res) {
   if (!q || q.length > 4000) return json(res, 400, { error: 'q' });
   const model = body?.model || '';
   if (model && !validModel(model)) return json(res, 400, { error: 'model' });
+  const effort = body?.effort ?? '';
+  if (!await allowsEffort(model, effort)) return json(res, 400, { error: 'effort' });
   let slug;
   do slug = Date.now().toString(36) + Math.random().toString(36).slice(2, 5); while (fs.existsSync(path.join(ROOT, slug)));
   const dir = path.join(ROOT, slug);
@@ -281,6 +292,7 @@ async function newTopic(req, res) {
     createdAt: new Date().toISOString(),
     preparing: true,
     ...(model ? { model } : {}),
+    ...(effort ? { effort } : {}),
   };
   writeJson(path.join(dir, 'topic.json'), topic);
   fs.mkdirSync(path.join(dir, 'files'), { recursive: true });
@@ -288,7 +300,7 @@ async function newTopic(req, res) {
   const prompt = ['你是学习者的导师。他在自己电脑上的学习页面里问你问题；页面会把你的输出画成带图的回答。',
     '学习者：' + topic.learner, '主题：' + plain, '【回答格式】\n' + format, '【他现在问】\n' + q,
     '只输出 JSON 行。'].join('\n\n');
-  startAnswer(dir, { q, model, prompt });
+  startAnswer(dir, { q, model, effort, prompt });
   prepareTopic(dir, q, model).catch((e) => console.error(new Date().toISOString(), '开题', slug, e));
   return json(res, 200, { slug });
 }
@@ -501,6 +513,8 @@ async function ask(req, res, dir) {
     return json(res, 400, { error: 'question' });
   }
   if (model && !validModel(model)) return json(res, 400, { error: 'model' });
+  const effort = body?.effort ?? '';
+  if (!await allowsEffort(model, effort)) return json(res, 400, { error: 'effort' });
   if (!fs.existsSync(path.join(dir, 'topic.json'))) return json(res, 404, { error: 'not_found' });
   const active = ANSWERS.get(dir);
   if (active?.id === id || active?.state === 'running') {
@@ -510,7 +524,7 @@ async function ask(req, res, dir) {
   const meta = (v) => v && typeof v === 'object' && !Array.isArray(v) ? v : undefined;
   const near = typeof body.near === 'string' && ID.test(body.near) ? body.near : undefined;
   return json(res, 202, { job: jobView(startAnswer(dir, {
-    id, q, prompt, model, t, near, anchor: t ? meta(body.anchor) : undefined,
+    id, q, prompt, model, effort, t, near, anchor: t ? meta(body.anchor) : undefined,
     retell: t ? meta(body.retell) : undefined, card: !!(t && body.card),
   })) });
 }
@@ -521,11 +535,11 @@ function jobView(job) {
   return view;
 }
 
-function startAnswer(dir, { id = randomUUID(), q, prompt, model, t = '', near, anchor, retell, card = false }) {
-  const job = { id, q, state: 'running', rev: 0, text: '', status: '', started: Date.now(), t, near, anchor, retell, card, model };
+function startAnswer(dir, { id = randomUUID(), q, prompt, model, effort, t = '', near, anchor, retell, card = false }) {
+  const job = { id, q, state: 'running', rev: 0, text: '', status: '', started: Date.now(), t, near, anchor, retell, card, model, effort };
   ANSWERS.set(dir, job);
   const run = job.run = runAgent({
-    prompt, cwd: dir, tools: 'learn', model,
+    prompt, cwd: dir, tools: 'learn', model, effort,
     onDelta: (d) => { job.text += d; job.status = ''; job.rev++; },
     onStatus: (s) => { job.text = ''; job.status = s; job.rev++; },
   });
@@ -536,7 +550,7 @@ function startAnswer(dir, { id = randomUUID(), q, prompt, model, t = '', near, a
     try {
       if (blocks.length || !r.error) {
         job.qa = { id, at: new Date().toISOString(), q, thread: t || undefined, near, anchor, retell,
-          blocks, interrupted: !!r.error || undefined, model: r.model || model || undefined };
+          blocks, interrupted: !!r.error || undefined, model: r.model || model || undefined, effort: r.effort || undefined };
         writeJson(path.join(dir, 'data', 'qa', id + '.json'), job.qa);
       }
       job.error = r.error;
