@@ -85,9 +85,20 @@
     dialog.showModal();
     input.focus();
   }
+  let catalog = { current: '', models: [], custom: false };
+  let catalogRequest;
+  function loadCatalog() {
+    return catalogRequest ??= fetch('/api/chat-models', { cache: 'no-store' }).then((r) => {
+      if (!r.ok) throw new Error('models');
+      return r.json();
+    }).then((info) => { catalog = info; }).catch(() => { catalog.custom = true; });
+  }
   function modelPicker(select, button, key, projectModel = '', projectEffort = '') {
-    let current = read(key) || projectModel;
-    let catalog = { current: '', models: [], custom: false };
+    // 备注里的选择只留在打开的卡片里，不写主对话的偏好。
+    const memory = key == null ? new Map() : null;
+    const load = (name) => memory ? memory.get(name) : read(name);
+    const save = (name, value) => memory ? memory.set(name, value) : write(name, value);
+    let current = load(key) || projectModel;
     const manual = ':manual';
     if (current === ':default') current = '';
     function active() {
@@ -95,7 +106,7 @@
       const entry = catalog.models.find((m) => m.id === id);
       const levels = entry?.efforts || [];
       const effortKey = 'effort.' + key + '.' + id;
-      const saved = read(effortKey);
+      const saved = load(effortKey);
       const level = saved || (current === projectModel ? projectEffort : '');
       const defaultEffort = (!current && catalog.currentEffort) || entry?.defaultEffort;
       return { effortKey, levels, selected: levels.includes(level) ? level : '', defaultEffort };
@@ -125,7 +136,7 @@
       if (select.value !== manual) {
         current = select.value;
         // 空值表示显式选择默认，而不是回退到这个项目创建时用的模型。
-        write(key, current || ':default');
+        save(key, current || ':default');
         paint();
         return;
       }
@@ -133,19 +144,18 @@
       edit('选择自定义模型', '供应商提供的模型 ID', '', {
         max: 120, placeholder: '例如 provider/model',
         invalid: (id) => !/^[A-Za-z0-9][A-Za-z0-9._/:+-]{0,119}$/.test(id),
-        save: (value) => { current = value; write(key, value); paint(); },
+        save: (value) => { current = value; save(key, value); paint(); },
       });
     };
     button.onclick = () => {
       const { effortKey, levels, selected, defaultEffort } = active();
       if (levels.length) chooseEffort(levels, selected, defaultEffort, (effort) => {
-        write(effortKey, effort || ':default');
+        save(effortKey, effort || ':default');
         paintEffort();
       });
     };
     paint();
-    fetch('/api/chat-models', { cache: 'no-store' }).then((r) => r.ok ? r.json() : Promise.reject())
-      .then((info) => { catalog = info; paint(); }).catch(() => { catalog.custom = true; paint(); });
+    loadCatalog().then(paint);
     return () => ({ model: current, effort: active().selected });
   }
   const colors = new Map([['', '无颜色'], ['rose', '玫红'], ['amber', '琥珀'], ['mint', '薄荷'], ['sky', '天蓝'], ['violet', '紫罗兰']]);

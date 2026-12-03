@@ -214,9 +214,18 @@ tspan.cm.on { fill: var(--accent); }
 .ca { display: flex; flex-direction: column; gap: 10px; overflow-wrap: anywhere; }
 .ca .vt { font-size: 13px; }
 .card-foot { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-.card-input { resize: none; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); padding: 6px 9px; font-size: 13.5px; line-height: 1.5; max-height: 120px; }
+.card-question, .card-input-row { display: flex; align-items: flex-end; gap: 6px; }
+.card-question { flex-direction: column; align-items: stretch; cursor: auto; }
+.card-input { min-width: 0; flex: 1; resize: none; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); padding: 6px 9px; font-size: 13.5px; line-height: 1.5; max-height: 120px; }
 .card-input:focus { outline: none; border-color: var(--accent); }
-.card:not(.on) .card-input { display: none; }
+.card:not(.on) .card-question { display: none; }
+.card-input:placeholder-shown + .send { background: color-mix(in srgb, var(--ink-3) 28%, var(--paper)); color: var(--sheet); cursor: default; }
+.card-options .vl-model { flex: 1; max-width: none; }
+.card-options :is(select, button) { min-height: 32px; }
+@media (pointer: coarse) {
+  .card-options :is(select, button), .card-input, .card-input-row .send { min-height: 44px; }
+  .card-input-row .send { min-width: 44px; }
+}
 .card-btns { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-3); }
 .card-acts { display: inline-flex; align-items: center; gap: 14px; }
 .card-btns > *, .card-acts > * { white-space: nowrap; flex-shrink: 0; }
@@ -593,6 +602,13 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     <div class="mapview" id="mapview" hidden><div class="map-head"><b>地图</b><button type="button" class="btn sm" id="map-close">关闭</button></div><div class="map-scroll" id="map-scroll"></div></div>
   </section>
 </div>
+<template id="note-options">
+  <div class="vl-model-options card-options">
+    <select class="vl-mode" data-note-mode aria-label="备注回答模式"><option value="text">文字详解</option><option value="visual">图解演示</option></select>
+    <select class="vl-model" data-note-model aria-label="备注模型"><option value="">Codex 默认</option></select>
+    <button type="button" class="vl-effort" data-note-effort aria-haspopup="dialog" aria-label="推理强度：默认" disabled><svg viewBox="0 0 18 16" width="17" height="15" fill="currentColor" aria-hidden="true"><rect x="1" y="11" width="3" height="4" rx="1"/><rect x="5.3" y="8" width="3" height="7" rx="1"/><rect x="9.6" y="5" width="3" height="10" rx="1"/><rect x="14" y="1" width="3" height="14" rx="1"/></svg><span>默认</span></button>
+  </div>
+</template>
 <div class="selbar" id="selbar" role="toolbar" aria-label="选中的这段" hidden></div>
 <div class="cpop" id="cpop" role="menu" aria-label="给这一页标颜色" hidden></div>
 <div class="modal" id="modal" hidden><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal-head"><b id="modal-title"></b><button type="button" class="btn sm" id="modal-close">关闭</button></div><div class="modal-body" id="modal-body"></div></div></div>
@@ -1098,7 +1114,27 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   const chatMode = $('chat-mode');
   chatMode.value = local.get('answer-mode', TOPIC.mode) === 'visual' ? 'visual' : 'text';
   chatMode.addEventListener('change', () => local.set('answer-mode', chatMode.value));
-  const retellMode = (t) => pathTo(t).some((page) => retellOf(page));
+  let notePicker = null;
+  function mountNotePicker() {
+    const card = document.querySelector('#rail .card.on');
+    const t = card?.dataset.t;
+    if (notePicker?.t !== t) {
+      notePicker?.el.remove();
+      notePicker = null;
+      if (card) {
+        const el = $('note-options').content.firstElementChild.cloneNode(true);
+        const mode = el.querySelector('[data-note-mode]');
+        mode.value = retellOf(S.page) ? 'visual' : chatMode.value;
+        const {model, effort} = getModel();
+        const get = controls?.modelPicker(el.querySelector('[data-note-model]'), el.querySelector('[data-note-effort]'), null, model, effort) || getModel;
+        notePicker = { t, el, mode, get };
+      }
+    }
+    if (notePicker) {
+      const slot = card.querySelector('.card-option-slot');
+      if (notePicker.el.parentNode !== slot) slot.append(notePicker.el);
+    }
+  }
   let lastJob = null;
   let checkingJob = false;
   let sendingJob = false;
@@ -1108,8 +1144,10 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     question = String(question || '').trim();
     if (!question || !ready()) return;
     const draft = S.draft?.t === t ? S.draft : null;
+    const picker = opt.card && notePicker?.t === t ? notePicker : null;
+    const mode = retellOf(t) ? 'visual' : (picker?.mode || chatMode).value;
     const p = { id: newId(), q: question, t, anchor: draft?.anchor, retell: draft && !pageQAs(t).length ? draft.retell : undefined,
-      card: !!opt.card, near: !t && !opt.card ? nearLesson() : null, text: '', status: '', started: Date.now(), mode: retellMode(t) ? 'visual' : chatMode.value, ...getModel() };
+      card: !!opt.card, near: !t && !opt.card ? nearLesson() : null, text: '', status: '', started: Date.now(), mode, ...(picker?.get || getModel)() };
     const prompt = buildPrompt(question, t, p.card, p.near, p.mode);
     S.pending = p;
     sendingJob = true;
@@ -1336,8 +1374,9 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     return '<div class="card' + (S.active === n.t ? ' on' : '') + '" data-t="' + esc(n.t) + '" data-qa="' + esc(n.anchor.qa) + '"' + tagAttr(n.t) + (qs.length ? ' title="点一下展开成整页"' : '') + '>' +
       '<div class="card-quote">' + esc(n.anchor.text) + '</div>' +
       (body ? '<div class="card-body">' + body + '</div>' : '') +
-      '<div class="card-foot"><textarea class="card-input" rows="1" data-t="' + esc(n.t) + '" placeholder="' + (count ? '追问…' : '想问这段什么？') + '">' + esc(S.inputs[n.t] || '') + '</textarea>' +
-      '<div class="card-btns">' + btns + '</div></div></div>';
+      '<div class="card-foot"><form class="card-question" data-t="' + esc(n.t) + '"><div class="card-input-row"><textarea class="card-input" rows="1" maxlength="10000" aria-label="备注问题" data-t="' + esc(n.t) + '" placeholder="' + (count ? '追问…' : '想问这段什么？') + '">' + esc(S.inputs[n.t] || '') + '</textarea>' +
+      '<button type="submit" class="send" aria-label="发送追问" title="发送追问（Enter）"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>' +
+      '<div class="card-option-slot"></div></form><div class="card-btns">' + btns + '</div></div></div>';
   }
   // 正在回答：写完的块照常画，最后一块边收边画；文字后面跟一个闪烁的光标
   function pendingInner() {
@@ -1365,7 +1404,9 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     const box = $('stream-scroll');
     const top = box.scrollTop;
     const atBottom = box.scrollHeight - top - box.clientHeight < 80;
-    const focused = document.activeElement && document.activeElement.classList.contains('card-input') ? document.activeElement.dataset.t : null;
+    const active = document.activeElement;
+    const focused = active?.matches('.card-input') ? active.dataset.t : null;
+    const focusedPicker = notePicker?.el.contains(active);
     const qs = pageQAs(t);
     let main = t === RT ? retellsHTML() : (t ? headHTML(t) : '') + streamHTML(t, qs);
     if (!main) main = emptyHTML();
@@ -1375,6 +1416,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     const tocTop = oldToc ? oldToc.scrollTop : 0;
     $('stream').innerHTML = (S.qas.length ? '<nav class="toc" aria-label="目录">' + tocHTML() + '</nav>' : '') +
       '<div class="main" id="main">' + (trail ? '<nav class="trail inline" aria-label="这一页是怎么来的">' + trail + '</nav>' : '') + main + '</div><aside class="rail" id="rail" aria-label="备注">' + notes.map(cardHTML).join('') + '</aside>';
+    mountNotePicker();
     // 目录重画后停在原来滚到的地方；换了页才把这一页滚进视野
     const toc = document.querySelector('#stream .toc');
     if (toc) {
@@ -1391,6 +1433,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     for (const qa of qs) { applyMarks(qa); applyAnchors(qa); }
     document.querySelectorAll('.card-input').forEach((el) => { if (el.value) fit(el, 120); });
     if (focused) { const el = document.querySelector('.card-input[data-t="' + CSS.escape(focused) + '"]'); if (el) el.focus({ preventScroll: true }); }
+    if (focusedPicker && active.isConnected) active.focus({ preventScroll: true });
     ro.disconnect();
     ro.observe($('main'));
     document.querySelectorAll('#rail .card').forEach((c) => ro.observe(c));
@@ -1448,6 +1491,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     S.active = t || null;
     document.querySelectorAll('#rail .card').forEach((c) => c.classList.toggle('on', c.dataset.t === S.active));
     document.querySelectorAll('#main .cm').forEach((s) => s.classList.toggle('on', s.dataset.t === S.active));
+    mountNotePicker();
     layoutRail();
   }
   // 还没问出去的空备注，点到别处就不要了
@@ -1530,7 +1574,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     $('ask-input').placeholder = retellOf(S.page) && !pageQAs(S.page).length ? '用自己的话讲讲' : S.page ? '在这一页接着问' : '想到什么就问';
     // 复述合集页上没有可问的；有过复述，顶栏才有「复述」
     $('ask-form').hidden = S.page === RT;
-    chatMode.hidden = retellMode(S.page);
+    chatMode.hidden = Boolean(retellOf(S.page));
     $('retell-mode').hidden = !chatMode.hidden;
     $('btn-retells').hidden = S.page !== RT && !retellPages().some((t) => pageQAs(t).length);
     $('btn-retells').classList.toggle('on', S.page === RT);
@@ -1918,7 +1962,10 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     S.active = S.draft.t;
     renderStream();
     const el = document.querySelector('.card-input[data-t="' + CSS.escape(S.draft.t) + '"]');
-    if (el) el.focus({ preventScroll: true });
+    if (el) {
+      el.focus({ preventScroll: true });
+      el.form.scrollIntoView({ block: 'nearest' });
+    }
   }
   function addMark(info) {
     let [a, b] = trimRange(info.full, info.start, info.end);
@@ -2198,7 +2245,8 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     if (card) {
       const t = card.dataset.t;
       // 点一下卡片：展开成整页。在卡片里拖着选文字时不算；刚开的备注、第一个回答还在写，还没有整页可开，就只点开卡片
-      if (pageQAs(t).length && !x.closest('textarea, button') && window.getSelection().isCollapsed) { navigate(t); return; }
+      if (x.closest('.card-question')) return;
+      if (pageQAs(t).length && !x.closest('button, select') && window.getSelection().isCollapsed) { navigate(t); return; }
       if (S.draft && S.draft.t !== t) dropDraft();
       if (S.active !== t) activate(t);
       return;
@@ -2217,10 +2265,16 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     }
     if (x.closest('#stream')) { if (!dropDraft()) activate(null); }
   });
+  $('stream').addEventListener('submit', (e) => {
+    const form = e.target.closest('.card-question');
+    if (!form) return;
+    e.preventDefault();
+    ask(form.querySelector('.card-input').value, { t: form.dataset.t, card: true });
+  });
   $('stream').addEventListener('keydown', (e) => {
     const el = e.target.closest && e.target.closest('.card-input');
     if (!el) return;
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); ask(el.value, { t: el.dataset.t, card: true }); }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); el.form.requestSubmit(); }
     else if (e.key === 'Escape') { el.blur(); if (!dropDraft()) activate(null); }
   });
   $('stream').addEventListener('input', (e) => {
@@ -2377,7 +2431,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     if (S.pending) renderCrumbs(); else renderStream();
   }
   function pageChanged() {
-    const typing = $('ask-input').value.trim();
+    const typing = $('ask-input').value.trim() || Object.values(S.inputs).some((value) => value.trim());
     if (!S.pending && !typing) location.reload();
     else toast('学习页更新了。手上的事做完后刷新页面，就能看到新版本。');
   }
