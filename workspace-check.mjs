@@ -40,6 +40,15 @@ const fixtureQa = { id: 'saved-diagram', at: fixtureTopic.createdAt, q: '收藏�
   svg:'<svg viewBox="0 0 60 60"><rect x="10" y="10" width="40" height="40" fill="#6c7eff"/></svg>', kept: fixtureTopic.createdAt }] };
 fs.mkdirSync(path.join(data, fixtureTopic.slug, 'data', 'qa'), { recursive: true });
 fs.writeFileSync(path.join(data, fixtureTopic.slug, 'data', 'qa', fixtureQa.id + '.json'), JSON.stringify(fixtureQa));
+const tall = (h, body = '') => '<svg viewBox="0 0 300 ' + h + '"><rect x="10" y="10" width="280" height="' + (h - 20) + '" fill="#eef0fa"/>' + body + '</svg>';
+const fixtures = [
+  { id: 'steps-test', at: '2024-01-01T00:00:00.000Z', q: '长图怎么翻？', blocks: [
+    { t: 'view', kind: 'steps', title: '每步一张图', steps: [1400, 900, 1500].map((h, i) => ({ md: '独立图片步骤 ' + i, svg: tall(h) })) },
+    { t: 'view', kind: 'steps', title: '一张图分几步', steps: [{ say: '先看全貌' }, { say: '再看第二步' }], svg: tall(1500, '<text data-say="1" x="20" y="30">先看全貌</text><text data-say="2" x="20" y="450">再看第二步</text>') },
+  ] },
+  { id: 'after-steps', at: '2024-01-02T00:00:00.000Z', q: '长图后面的回答', blocks: [{ t: 'text', md: '图后段落。\n\n'.repeat(55) }] },
+];
+for (const qa of fixtures) fs.writeFileSync(path.join(data, fixtureTopic.slug, 'data', 'qa', qa.id + '.json'), JSON.stringify(qa));
 fs.mkdirSync(bin);
 fs.writeFileSync(path.join(bin, 'codex'), `#!${process.execPath}\n` + String.raw`
 const rl = require('node:readline');
@@ -68,11 +77,21 @@ rl.createInterface({ input: process.stdin }).on('line', (line) => {
     ok(m.id, { turn: { id: 'turn-1' }});
     const prompt = m.params.input[0].text;
     const prep = prompt.includes('【他在首页写的第一句话】');
-    const answer = prep ? JSON.stringify({title:'模型生成标题', scope:'测试范围'}) : [
+    const text = prompt.includes('【回答格式】\n# 文字详解') && prompt.endsWith('直接输出 Markdown。');
+    const visual = prompt.includes('【回答格式】') && prompt.endsWith('只输出 JSON 行。') && !prompt.includes('# 文字详解');
+    if (!prep && !text && !visual) throw new Error('回答格式和请求不一致');
+    const fence = String.fromCharCode(96).repeat(3);
+    const answer = prep ? JSON.stringify({title:'模型生成标题', scope:'测试范围'}) : text ? [
+      '## 文字测试：请求档位：' + (m.params.effort || '未指定'), '',
+      fence + 'json', '{"t":"text","md":"保留在代码里的 JSON"}', fence, '',
+      '| 输入 | 输出 |', '| --- | --- |', '| 1 | 2 |', '',
+      '行内公式 \\(a^2\\) 和代码 ' + fence[0] + '\\(code\\)' + fence[0], '', '\\[E=mc^2\\]', '',
+      '<button data-go="broken" onclick="window.VLBad = 1">只显示原文</button>',
+    ].join('\n') : [
       JSON.stringify({t:'text', md:'测试回答，使用 '+model+'。请求档位：'+(m.params.effort || '未指定')+'。'}),
       JSON.stringify({t:'view', kind:'draw', title:'测试图', alt:'小方块', svg:'<svg viewBox="0 0 60 60"><rect x="10" y="10" width="40" height="40" fill="#6c7eff"/></svg>'}),
     ].join('\n');
-    if (!prep) note('item/agentMessage/delta', {itemId:'answer', delta: answer.split('\n')[0]+'\n'});
+    if (!prep) note('item/agentMessage/delta', {itemId:'answer', delta: answer.split('\n').slice(0, text ? 5 : 1).join('\n')+'\n'});
     const ms = prep ? 5200 : prompt.includes('后台测试') ? 7600 : 5200;
     setTimeout(() => {
       note('item/completed', {item: {type:'agentMessage', id:'answer', text:answer}});
@@ -130,6 +149,41 @@ try {
     const { data: image } = await send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(screenshots, name + '.png'), Buffer.from(image, 'base64'));
   }
+  async function checkSticky(mobile) {
+    await until(() => exists('#qa-steps-test .st-go'), '长分步图已显示');
+    for (const selector of ['#qa-steps-test .st:not(.layer)', '#qa-steps-test .st.layer']) {
+      const select = selector + ' .st-go';
+      const next = selector + ' [data-stmove="1"]';
+      await fill(select, '0', 'change');
+      const geometry = (body) => ev(`(()=>{
+        const st = document.querySelector(${JSON.stringify(selector)}), bar = st.querySelector('.st-bar');
+        const box = document.querySelector('#stream-scroll'), top = box.getBoundingClientRect().top;
+        const start = () => box.scrollTop + st.getBoundingClientRect().top - top;
+        ${body}
+      })()`);
+      assert.ok(await geometry('box.scrollTop = start() - 25; return bar.getBoundingClientRect().top > top + 15;'), '抵达长图前控制条在原位');
+      const inside = await geometry(`box.scrollTop = start() + 200;
+        const rect = bar.getBoundingClientRect(), btn = bar.querySelector('[data-stmove="1"]');
+        const hit = btn.getBoundingClientRect();
+        return { y: box.scrollTop, shift: rect.top - top, height:hit.height,
+          x: hit.x + hit.width / 2, cy: hit.y + hit.height / 2,
+          reachable: btn.contains(document.elementFromPoint(hit.x + hit.width / 2, hit.y + hit.height / 2)) };
+      `);
+      assert.ok(Math.abs(inside.shift) < 2 && inside.reachable, '图内吸顶且下一步可以点');
+      if (mobile) assert.ok(inside.height >= 44, '手机上有至少 44px 的触摸目标');
+      await send('Input.dispatchMouseEvent', {type:'mousePressed', x:inside.x, y:inside.cy, button:'left', clickCount:1});
+      await send('Input.dispatchMouseEvent', {type:'mouseReleased', x:inside.x, y:inside.cy, button:'left', clickCount:1});
+      assert.equal(await ev(`document.querySelector(${JSON.stringify(select)}).value`), '1');
+      assert.equal(await ev(`document.querySelector(${JSON.stringify(next)}).disabled`), selector.endsWith('.layer'));
+      assert.ok(Math.abs(await geometry('return box.scrollTop') - inside.y) < 2, '翻步不挪动当前阅读位置');
+      if (selector.endsWith('.layer')) await shot(mobile ? 'workspace-sticky-mobile' : 'workspace-sticky-desktop');
+      await click(selector + ' [data-stmove="-1"]');
+      assert.equal(await ev(`document.querySelector(${JSON.stringify(select)}).value`), '0');
+      assert.ok(await geometry('box.scrollTop = start() + st.getBoundingClientRect().height + 4; return bar.getBoundingClientRect().bottom < top;'), '滚出长图后不遮挡下一条回答');
+      assert.ok(await geometry('box.scrollTop = start() + 100; return Math.abs(bar.getBoundingClientRect().top - top) < 2;'), '往上滚回图中能再次吸顶');
+      assert.ok(await geometry('box.scrollTop = start() - 18; return bar.getBoundingClientRect().top > top + 10;'), '向上滚出图时恢复原位');
+    }
+  }
   await send('Page.enable');
   await send('Runtime.enable');
   await send('Emulation.setEmulatedMedia', {features:[{name:'prefers-color-scheme', value:'dark'}]});
@@ -155,6 +209,11 @@ try {
   const badNew = await post('/api/new', {q: '不创建这个对话', model:'test-alt', effort:'low'});
   assert.equal(badNew.status, 400);
   assert.deepEqual(await badNew.json(), {error:'effort'});
+  assert.equal(await ev('document.querySelector("#home-mode").value'), 'text');
+  const badMode = await post('/api/new', {q:'无效模式', mode:'other'});
+  assert.equal(badMode.status, 400);
+  assert.deepEqual(await badMode.json(), {error:'mode'});
+  await fill('#home-mode', 'visual', 'change');
   const longPrompt = '后台测试：用图解释三个状态\n\n' + '这里是一段刻意写得很长的说明。'.repeat(12) + '末尾唯一词';
   await fill('#q', longPrompt);
   await click('#go');
@@ -163,6 +222,8 @@ try {
   const first = (await get(askUrl)).job;
   assert.equal(first.model, 'test-alt');
   assert.equal(first.effort, 'ultra');
+  assert.equal(first.mode, 'visual');
+  assert.equal(await ev('document.querySelector("#chat-mode").value'), 'visual');
   assert.equal(await themed('light', 'rgb(242, 244, 247)'), true);
   assert.equal(await ev('document.querySelector("[data-theme-select]").value'), 'light');
   assert.equal(first.state, 'running');
@@ -195,6 +256,7 @@ try {
   const saved = JSON.parse(fs.readFileSync(file));
   assert.equal(saved.model, 'test-alt');
   assert.equal(saved.effort, 'ultra');
+  assert.equal(saved.mode, 'visual');
   assert.match(saved.blocks[0].md, /请求档位：ultra/);
   assert.equal(saved.blocks.length, 2);
   assert.equal(saved.id, finished.qa.id);
@@ -268,15 +330,30 @@ try {
   await key('Home', 36);
   assert.equal(await ev(`document.querySelector('${slider}').getAttribute('aria-valuetext')`), '低');
   await click('[data-eff-done]');
+  await fill('#chat-mode', 'text', 'change');
   await fill('#ask-input', '测试恢复后切换模型和档位');
   await click('#btn-send');
   const second = await until(async () => { const {job} = await get(askUrl); return job.id !== first.id && job; }, '服务端启动第二个请求');
   assert.equal(second.model, 'test-default');
   assert.equal(second.effort, 'low');
+  assert.equal(second.mode, 'text');
+  await until(() => exists('#pending pre code'), 'Markdown 在生成中已经显示为代码块');
+  await fill('#chat-mode', 'visual', 'change');
   await send('Page.reload');
-  await until(() => exists('#pending'), '刷新后恢复同一条回答');
+  await until(() => exists('#pending pre code'), '刷新并切到图解偏好后仍按文字显示进行中的同一条回答');
+  assert.equal(await ev('document.querySelector("#chat-mode").value'), 'visual');
   const secondDone = await until(async () => { const {job} = await get(askUrl); return job.state === 'done' && job; }, '第二个请求完成');
   assert.equal(secondDone.qa.effort, 'low');
+  assert.equal(secondDone.qa.mode, 'text');
+  assert.equal(secondDone.qa.blocks.length, 1);
+  assert.match(secondDone.qa.blocks[0].md, /\{"t":"text","md":"保留在代码里的 JSON"\}/);
+  const answer = '#qa-' + second.id;
+  await until(() => exists(`${answer} .fm .katex`), '文字回答的独立公式已排版');
+  assert.ok(await exists(`${answer} p .katex`), '行内公式已排版');
+  assert.ok(await exists(`${answer} table`), '文字回答的表格已排版');
+  assert.equal(await exists(`${answer} button[data-go=broken]`), false, '文字回答中的裸 HTML 不可变成控件');
+  assert.equal(await ev(`document.querySelector('${answer} p code').textContent`), '\\(code\\)');
+  assert.ok(await exists('#qa-' + first.id + ' .view-fig'), '切换后旧图仍在');
   assert.match(secondDone.qa.blocks[0].md, /请求档位：low/);
   await until(() => ev('!document.querySelector("#btn-send").hidden'), '页面恢复输入框');
   assert.equal(await ev('document.querySelector("#chat-effort span").textContent'), '低');
@@ -293,6 +370,8 @@ try {
   await until(() => ev(`document.querySelector('#ask-input')?.value === '停止后恢复输入的测试'`), '停止后恢复输入');
   assert.equal(fs.readdirSync(path.dirname(file)).filter((f) => f.endsWith('.json')).length, 2);
   await shot('workspace-chat');
+  await nav('/older-topic/');
+  await checkSticky(false);
   await send('Emulation.setDeviceMetricsOverride', {width:390,height:844,deviceScaleFactor:1,mobile:true});
   await nav('/');
   await until(() => exists('#home-model'), '移动端页面');
@@ -312,12 +391,39 @@ try {
   assert.equal(await ev('parseFloat(getComputedStyle(document.querySelector(".vl-eff-handle")).transitionDuration)'), 0);
   await click('[data-eff-done]');
   await shot('workspace-chat-mobile');
+  await nav('/older-topic/');
+  await checkSticky(true);
   await send('Emulation.setDeviceMetricsOverride', {width:320,height:700,deviceScaleFactor:1,mobile:true});
   await nav('/?check=narrow');
   await until(() => ev('location.search === "?check=narrow" && !!document.querySelector(".vl-saved-card")'), '窄屏首页含收藏卡片');
   assert.equal(await ev('document.documentElement.scrollWidth <= innerWidth'), true);
+  assert.equal(await ev('document.querySelector("#home-mode").value'), 'text');
+  await fill('#q', '新对话默认文字');
+  await click('#go');
+  const textSlug = await until(() => ev('document.querySelector("#pending pre code") && location.pathname.split("/")[1]'), '新对话默认文字流式回答');
+  const textAsk = `/${textSlug}/api/ask`;
+  const textDone = await until(async () => { const { job } = await get(textAsk); return job.state === 'done' && job.qa; }, '文字首问保存');
+  assert.equal(textDone.mode, 'text');
+  assert.equal(await ev('document.querySelector("#chat-mode").value'), 'text');
+  await until(() => exists(`[data-retell="${textDone.id}"]`), '文字首问已在网页显示复述按钮');
+  await click(`[data-retell="${textDone.id}"]`);
+  await until(() => exists('#chat-mode[hidden]'), '复述页固定图解');
+  await fill('#ask-input', '这是我对概念的理解');
+  await click('#btn-send');
+  const retellDone = await until(async () => { const { job } = await get(textAsk); return job.id !== textDone.id && job.state === 'done' && job.qa; }, '文字回答可以开启并保存图解复述');
+  assert.equal(retellDone.mode, 'visual');
+  assert.equal(retellDone.retell.qa, textDone.id);
+  await until(() => exists('[data-keep="' + retellDone.id + '"]'), '复述图仍可收藏');
+  await click('[data-keep="' + retellDone.id + '"]');
+  await until(async () => JSON.parse(fs.readFileSync(path.join(data, textSlug, 'data', 'qa', retellDone.id + '.json'))).blocks[1].kept, '复述图收藏已保存');
+  await click('#crumbs [data-go=""]');
+  assert.equal(await ev('!document.querySelector("#chat-mode").hidden && document.querySelector("#chat-mode").value === "text"'), true);
+  assert.ok(await ev(`['#chat-mode', '#chat-model', '#chat-effort', '#btn-send'].every((sel) => {
+    const b = document.querySelector(sel).getBoundingClientRect();
+    return b.width > 0 && b.left >= 0 && b.right <= innerWidth;
+  })`), '320px 手机上所有对话控件都在屏幕内');
   assert.deepEqual(browserErrors, []);
-  console.log('通过：真实请求档位参数与保存、主题切换、卡片颜色与筛选、摘要省略、重命名、后台生成、恢复、停止和移动端。');
+  console.log('通过：分步图吸顶、翻步位置、Markdown 与图解、模式恢复、复述与收藏、模型档位、主题、卡片、重命名、后台生成、停止和移动端。');
 } finally {
   ws?.close();
   await Promise.all([shut(browser), shut(server)]);

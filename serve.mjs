@@ -14,9 +14,9 @@ import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { HERE, SLUG, embed, renderTopic, codeRev, listTopics, listModels } from './render.mjs';
+import { HERE, SLUG, embed, renderTopic, codeRev, listTopics, listModels, answerSpec } from './render.mjs';
 import { readModels, startAgent, validModel, validEffort } from './codex-agent.mjs';
-import { scan, toBlocks } from './answer.mjs';
+import { ANSWER_MODES, scan, toBlocks } from './answer.mjs';
 
 // 数据目录和端口：环境变量 VIBE_LEARNING_HOME、VIBE_LEARNING_PORT 可以换（VISUAL_LEARNING_* 是旧名字，也认）
 const ROOT = process.env.VIBE_LEARNING_HOME || process.env.VISUAL_LEARNING_HOME || path.join(os.homedir(), '.vibe-learning');
@@ -272,6 +272,8 @@ async function newTopic(req, res) {
   if (body === undefined) return;
   const q = String(body?.q ?? '').trim();
   if (!q || q.length > 4000) return json(res, 400, { error: 'q' });
+  const mode = body?.mode ?? 'text';
+  if (!ANSWER_MODES.includes(mode)) return json(res, 400, { error: 'mode' });
   const model = body?.model || '';
   if (model && !validModel(model)) return json(res, 400, { error: 'model' });
   const effort = body?.effort ?? '';
@@ -291,16 +293,16 @@ async function newTopic(req, res) {
     starters: [],
     createdAt: new Date().toISOString(),
     preparing: true,
+    mode,
     ...(model ? { model } : {}),
     ...(effort ? { effort } : {}),
   };
   writeJson(path.join(dir, 'topic.json'), topic);
   fs.mkdirSync(path.join(dir, 'files'), { recursive: true });
-  const format = fs.readFileSync(path.join(HERE, 'answer-spec.md'), 'utf8');
-  const prompt = ['你是学习者的导师。他在自己电脑上的学习页面里问你问题；页面会把你的输出画成带图的回答。',
-    '学习者：' + topic.learner, '主题：' + plain, '【回答格式】\n' + format, '【他现在问】\n' + q,
-    '只输出 JSON 行。'].join('\n\n');
-  startAnswer(dir, { q, model, effort, prompt });
+  const prompt = ['你是学习者的导师。他在自己电脑上的学习页面里问你问题。',
+    '学习者：' + topic.learner, '主题：' + plain, '【回答格式】\n' + answerSpec(mode), '【他现在问】\n' + q,
+    mode === 'text' ? '直接输出 Markdown。' : '只输出 JSON 行。'].join('\n\n');
+  startAnswer(dir, { q, model, effort, mode, prompt });
   prepareTopic(dir, q, model).catch((e) => console.error(new Date().toISOString(), '开题', slug, e));
   return json(res, 200, { slug });
 }
@@ -512,6 +514,8 @@ async function ask(req, res, dir) {
   if (!q || q.length > 10000 || typeof prompt !== 'string' || !prompt.trim() || !ID.test(id) || typeof t !== 'string' || (t && !ID.test(t))) {
     return json(res, 400, { error: 'question' });
   }
+  const requestedMode = body?.mode ?? 'visual'; // 兼容还在用旧页面发出的图解请求
+  if (!ANSWER_MODES.includes(requestedMode)) return json(res, 400, { error: 'mode' });
   if (model && !validModel(model)) return json(res, 400, { error: 'model' });
   const effort = body?.effort ?? '';
   if (!await allowsEffort(model, effort)) return json(res, 400, { error: 'effort' });
@@ -523,9 +527,10 @@ async function ask(req, res, dir) {
   if (fs.existsSync(path.join(dir, 'data', 'qa', id + '.json'))) return json(res, 409, { error: 'question' });
   const meta = (v) => v && typeof v === 'object' && !Array.isArray(v) ? v : undefined;
   const near = typeof body.near === 'string' && ID.test(body.near) ? body.near : undefined;
+  const retell = t ? meta(body.retell) : undefined;
   return json(res, 202, { job: jobView(startAnswer(dir, {
     id, q, prompt, model, effort, t, near, anchor: t ? meta(body.anchor) : undefined,
-    retell: t ? meta(body.retell) : undefined, card: !!(t && body.card),
+    retell, card: !!(t && body.card), mode: retell ? 'visual' : requestedMode,
   })) });
 }
 
@@ -535,8 +540,8 @@ function jobView(job) {
   return view;
 }
 
-function startAnswer(dir, { id = randomUUID(), q, prompt, model, effort, t = '', near, anchor, retell, card = false }) {
-  const job = { id, q, state: 'running', rev: 0, text: '', status: '', started: Date.now(), t, near, anchor, retell, card, model, effort };
+function startAnswer(dir, { id = randomUUID(), q, prompt, model, effort, mode, t = '', near, anchor, retell, card = false }) {
+  const job = { id, q, state: 'running', rev: 0, text: '', status: '', started: Date.now(), t, near, anchor, retell, card, model, effort, mode };
   ANSWERS.set(dir, job);
   const run = job.run = runAgent({
     prompt, cwd: dir, tools: 'learn', model, effort,
@@ -545,12 +550,20 @@ function startAnswer(dir, { id = randomUUID(), q, prompt, model, effort, t = '',
   });
   run.done.then((r) => {
     if (ANSWERS.get(dir) !== job) return; // 项目已删除
-    const objs = scan(r.text || '').objs;
-    const blocks = r.error === 'cancelled' ? [] : toBlocks(objs, !objs.length && !r.error ? r.text : '');
+    const text = r.text || '';
+    let blocks = [];
+    if (r.error !== 'cancelled') {
+      if (mode === 'text') {
+        if (text.trim()) blocks.push({ t: 'text', md: text });
+      } else {
+        const { objs } = scan(text);
+        blocks = toBlocks(objs, !objs.length && !r.error ? text : '');
+      }
+    }
     try {
       if (blocks.length || !r.error) {
         job.qa = { id, at: new Date().toISOString(), q, thread: t || undefined, near, anchor, retell,
-          blocks, interrupted: !!r.error || undefined, model: r.model || model || undefined, effort: r.effort || undefined };
+          blocks, mode, interrupted: !!r.error || undefined, model: r.model || model || undefined, effort: r.effort || undefined };
         writeJson(path.join(dir, 'data', 'qa', id + '.json'), job.qa);
       }
       job.error = r.error;

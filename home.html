@@ -122,10 +122,12 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
   <section class="vl-hero" id="hero" aria-labelledby="home-title">
     <p class="vl-kicker">学习工作台</p>
     <h1 id="home-title">今天想学什么？</h1>
-    <p class="vl-subtitle">从一个问题开始，让 Codex 边讲边画。</p>
+    <p class="vl-subtitle">从一个问题开始，选文字详解或图解演示。</p>
     <form class="ask-row" id="new">
       <textarea id="q" rows="1" maxlength="4000" aria-label="想学什么" placeholder="输入一个想弄懂的问题…"></textarea>
-      <div class="vl-ask-tools"><div class="vl-model-options"><select id="home-model" class="vl-model" aria-label="选择模型"><option value="">Codex 默认</option></select>
+      <div class="vl-ask-tools"><div class="vl-model-options">
+        <select id="home-mode" class="vl-mode" aria-label="回答模式"><option value="text">文字详解</option><option value="visual">图解演示</option></select>
+        <select id="home-model" class="vl-model" aria-label="选择模型"><option value="">Codex 默认</option></select>
           <button type="button" class="vl-effort" id="home-effort" aria-haspopup="dialog" aria-label="推理强度：默认" disabled><svg viewBox="0 0 18 16" width="17" height="15" fill="currentColor" aria-hidden="true"><rect x="1" y="11" width="3" height="4" rx="1"/><rect x="5.3" y="8" width="3" height="7" rx="1"/><rect x="9.6" y="5" width="3" height="10" rx="1"/><rect x="14" y="1" width="3" height="14" rx="1"/></svg><span>默认</span></button>
         </div>
         <button type="submit" class="send" id="go" title="开始（Enter）" aria-label="开始"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
@@ -412,7 +414,7 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
     $('go').disabled = true;
     say('');
     try {
-      const r = await fetch('/api/new', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q: text, ...getModel() }) });
+      const r = await fetch('/api/new', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q: text, mode: $('home-mode').value, ...getModel() }) });
       const j = await r.json();
       if (!r.ok || !j.slug) throw new Error(j.error || 'new');
       location.href = '/' + encodeURIComponent(j.slug) + '/';

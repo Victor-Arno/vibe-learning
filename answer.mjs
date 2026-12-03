@@ -1,6 +1,8 @@
 // 浏览器用它预览流式内容，服务用同一套规则保存最终回答。
 export const VIEW_KINDS = ['draw', 'steps', 'tree', 'web', 'flow', 'compare', 'cause', 'analogy', 'layers', 'instance', 'timeline', 'scale', 'formula'];
 
+export const ANSWER_MODES = ['text', 'visual'];
+
 export function scan(text) {
   const objs = [];
   let depth = 0;

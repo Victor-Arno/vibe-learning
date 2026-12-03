@@ -209,6 +209,11 @@ const runner = `<script>
   // 边讲边画的图（正文里的、侧栏卡片里的）翻到第几页
   const cardSays = () => document.querySelector('#rail .card[data-t="zz-t1"] .st.says');
   const pageOf = (st) => (st ? [...st.querySelectorAll('.st-frame')].findIndex((f) => f.classList.contains('on')) : -1);
+  const jumpToStep = (st, k) => {
+    const go = st.querySelector('.st-go');
+    go.value = String(k);
+    go.dispatchEvent(new Event('change', { bubbles: true }));
+  };
   const saysKept = (when) => {
     const a = sample().querySelector('.st.says');
     if (pageOf(a) !== 1) out.push({ where: '边讲边画', kind: when + '，正文里话在图里的一步步的图跳回了第 ' + (pageOf(a) + 1) + ' 页', detail: '' });
@@ -229,7 +234,7 @@ const runner = `<script>
         const cap = [...st.querySelectorAll('.st-frame')].findIndex((f) => f.classList.contains('on'));
         if (cap !== k) out.push({ where: '一张图分几页亮', kind: '第 ' + (k + 1) + ' 页的说明没换', detail: String(cap) });
       }
-      st.querySelector('[data-stgo="1"]').click();
+      jumpToStep(st, 1);
     },
     () => {
       // 边讲边画：图上面没有说明；这一页的话亮着，前面几页的变淡，后面的还没出来
@@ -243,13 +248,13 @@ const runner = `<script>
         if (said() !== want[k]) out.push({ where: '边讲边画', kind: '第 ' + (k + 1) + ' 页的话不对', detail: '应该' + want[k] + '，实际' + said() });
       }
       // 停在第 2 页，侧栏卡片里的那张也翻到第 2 页：看重画（标记、点「问 Claude」）后还在不在
-      st.querySelector('[data-stgo="1"]').click();
+      jumpToStep(st, 1);
       const cst = cardSays();
       if (!cst) out.push({ where: '边讲边画', kind: '侧栏卡片里的一步步的图没画出来', detail: '' });
-      else cst.querySelector('[data-stgo="1"]').click();
+      else jumpToStep(cst, 1);
     },
     () => {
-      // 一步步的图：「下一步」翻到第二张，「上一步」在第一张时藏着
+      // 一步步的图：「下一步」翻到第二张，「上一步」在第一张时禁用
       const st = sample().querySelector('.st');
       if (!st) { out.push({ where: '一步步的图', kind: '没画出来', detail: '' }); return; }
       if (!st.querySelector('[data-stmove="-1"]').disabled) out.push({ where: '一步步的图', kind: '在第一步时「上一步」还能点', detail: '' });

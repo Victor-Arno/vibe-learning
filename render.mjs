@@ -1,5 +1,5 @@
-import { VIEW_KINDS, scan, toBlocks } from './answer.mjs';
-// 学习页的生成和检查。服务每次打开一个学习项目，都用这里现场把 topic.json 和回答格式（answer-spec.md）
+import { ANSWER_MODES, VIEW_KINDS, scan, toBlocks } from './answer.mjs';
+// 学习页的生成和检查。服务每次打开一个学习项目，都用这里现场把 topic.json 和两份回答格式
 // 填进 template.html；改了模板，所有项目下次打开就是新的。build.mjs、check.mjs 也用这里。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,11 +15,12 @@ const arr = (v) => (Array.isArray(v) ? v : []);
 export const embed = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 export const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
+export const answerSpec = (mode) => fs.readFileSync(path.join(HERE, mode === 'text' ? 'text-answer-spec.md' : 'answer-spec.md'), 'utf8');
+
 // 学习页：模板 + 这个项目的 topic.json + 回答格式
 export function renderTopic(dir) {
   const topic = readJson(path.join(dir, 'topic.json'));
   if (!topic) return null;
-  const spec = fs.readFileSync(path.join(HERE, 'answer-spec.md'), 'utf8');
   const template = fs.readFileSync(path.join(HERE, 'template.html'), 'utf8');
   return '<!DOCTYPE html>\n<html lang="zh-CN">\n' + template
     .replace('__TITLE__', () => escapeHtml(topic.title || 'Vibe Learning'))
@@ -27,13 +28,13 @@ export function renderTopic(dir) {
     .replace('__ANSWER_PARSER__', () => `const VIEW_KINDS = ${JSON.stringify(VIEW_KINDS)};
 ${scan}
 ${toBlocks}`)
-    .replace('__SPEC_JSON__', () => embed(spec)) + '\n</html>\n';
+    .replace('__SPEC_JSON__', () => embed({ text: answerSpec('text'), visual: answerSpec('visual') })) + '\n</html>\n';
 }
 
 // 页面代码最后改动的时间：模板或回答格式改了，开着的页面就刷新
 export function codeRev() {
   const m = (f) => { try { return fs.statSync(path.join(HERE, f)).mtimeMs; } catch { return 0; } };
-  return Math.max(m('template.html'), m('answer-spec.md'), m('home.html'), m('controls.js'), m('theme.js'), m('workspace.css'));
+  return Math.max(m('template.html'), m('answer-spec.md'), m('text-answer-spec.md'), m('home.html'), m('controls.js'), m('theme.js'), m('workspace.css'));
 }
 
 // 首页用：每个学习项目的标题、问了几个问题、最后问的是什么、什么时候
@@ -96,6 +97,7 @@ export function checkTopic(dir) {
   need(path.basename(dir) === topic.slug, `slug「${topic.slug}」要和目录名「${path.basename(dir)}」一样`);
   need(str(topic.title), '缺 title');
   need(str(topic.learner), '缺 learner：学习者是谁、会什么、为什么学');
+  if (topic.mode != null) need(ANSWER_MODES.includes(topic.mode), 'mode 只能是 text 或 visual');
   if (!str(topic.scope)) warnings.push('没有 scope：这次想弄懂什么，一句话');
   if (topic.sources != null) need(Array.isArray(topic.sources) && topic.sources.every((s) => str(s?.path) || str(s?.url)), 'sources 每一项要有 path 或 url');
   if (!str(topic.brief)) warnings.push('没有 brief（底稿）：网页上的 AI 只能靠自己的知识和现查');
@@ -115,7 +117,9 @@ export function checkTopic(dir) {
     else if (qa.retell && !ids.has(qa.retell.qa)) warnings.push(`${at}：复述的那个回答（${qa.retell.qa}）找不到了`);
     const blocks = Array.isArray(qa.blocks) ? qa.blocks : [];
     if (!blocks.length) errors.push(`${at}：blocks 是空的`);
-    if (!blocks.some((b) => b?.t === 'view') && !qa.lesson) warnings.push(`${at}：没有可视化（view）`);
+    if (qa.mode != null) need(ANSWER_MODES.includes(qa.mode), `${at}：mode 只能是 text 或 visual`);
+    if (qa.mode === 'text') need(blocks.length === 1 && blocks[0]?.t === 'text', `${at}：文字详解应保存为一个 text 块`);
+    else if (!blocks.some((b) => b?.t === 'view') && !qa.lesson) warnings.push(`${at}：没有可视化（view）`);
     blocks.forEach((b, i) => checkBlock(b, `${at} 第 ${i + 1} 块`, warnings));
   }
   return { errors, warnings, count: files.length };
