@@ -502,8 +502,67 @@ try {
     const b = document.querySelector(sel).getBoundingClientRect();
     return b.width > 0 && b.left >= 0 && b.right <= innerWidth;
   })`), '320px 手机上所有对话控件都在屏幕内');
+  // 删除走实际的本机服务，但只在临时项目里验证；复述以即将被删的备注为原文。
+  const branchSlug = 'delete-branches';
+  const branchDir = path.join(data, branchSlug);
+  const qaDir = path.join(branchDir, 'data', 'qa');
+  const archiveDir = path.join(data, '_deleted', branchSlug + '-备注', 'qa');
+  const anchor = (qa) => ({ qa, text: '测试原文', start: 0, end: 4 });
+  fs.mkdirSync(qaDir, { recursive: true });
+  fs.writeFileSync(path.join(branchDir, 'topic.json'), JSON.stringify({ ...fixtureTopic, slug: branchSlug }));
+  for (const qa of [
+    { id:'root' },
+    { id:'parent', thread:'parent-note', anchor:anchor('root') },
+    { id:'child', thread:'child-note', anchor:anchor('parent') },
+    { id:'other', thread:'other-note', anchor:anchor('root') },
+    { id:'recap', thread:'recap-page', retell:{ qa:'parent' }, blocks:fixtureQa.blocks },
+  ]) fs.writeFileSync(path.join(qaDir, qa.id + '.json'), JSON.stringify({ at:fixtureTopic.createdAt, q:qa.id, blocks:[{ t:'text', md:'测试原文' }], ...qa }));
+  const toc = (t) => `.toc [data-go="${t}"]`;
+  const del = (t) => `.toc [data-del="${t}"]`;
+  const active = (t) => exists(toc(t) + '.now');
+  const present = (dir, id) => fs.existsSync(path.join(dir, id + '.json'));
+  await send('Emulation.setTouchEmulationEnabled', { enabled:false });
+  await send('Emulation.setDeviceMetricsOverride', {width:1600,height:900,deviceScaleFactor:1,mobile:false});
+  await nav(`/${branchSlug}/`);
+  await until(() => exists('#chat-effort:not(:disabled)'), '副对话测试项目已连接');
+  assert.ok(await exists(del('parent-note')), '目录里直接提供副对话删除入口');
+  assert.equal(await exists(`${del('')}, ${del('~r')}, ${del('recap-page')}`), false, '不在目录里删除主对话或独立复述');
+  await click(toc('parent-note'));
+  await click(toc('child-note'));
+  await fill('#ask-input', '下级备注继续追问');
+  await click('#btn-send');
+  await until(() => exists('#main #pending'), '下级备注正在生成');
+  assert.equal(await exists(`${del('parent-note')}, ${del('child-note')}`), false, '保护正在回答的分支及其上级');
+  await click(del('other-note'));
+  assert.equal(await exists(del('other-note') + '.arm'), true);
+  assert.ok(present(qaDir, 'other'), '第一次点击不删数据');
+  await click(del('other-note'));
+  await until(() => present(archiveDir, 'other'), '不相关的备注移入归档');
+  assert.equal(await active('child-note'), true, '删除其他分支不跳页');
+  const followUp = await until(async () => {
+    const { job } = await get(`/${branchSlug}/api/ask`);
+    return job?.state === 'done' && job.qa;
+  }, '删除其他分支没有打断下级追问');
+  await until(() => exists(del('parent-note')), '回答结束后可删');
+  await click(del('parent-note'));
+  assert.equal(await ev(`document.querySelector(${JSON.stringify(del('parent-note'))}).textContent`), '连下面 1 条备注一起删');
+  assert.equal(await active('child-note'), true, '确认前不离开正在看的分支');
+  await shot('workspace-delete-note');
+  await key('Escape', 27);
+  assert.equal(await exists(del('parent-note') + '.arm'), false, 'Esc 取消确认');
+  await click(del('parent-note'));
+  await click(del('parent-note'));
+  await until(() => active(''), '删除正在查看的分支后回到上级');
+  await until(() => ['parent', 'child', followUp.id].every((id) => present(archiveDir, id) && !present(qaDir, id)), '分支内的问答全部归档');
+  assert.equal((await get(`/${branchSlug}/api/ask`)).job, null, '已归档的回答不再从任务缓存返回');
+  await nav(`/${branchSlug}/?check=after-delete`);
+  await until(() => active(''), '归档后重新打开项目');
+  assert.equal(await exists(`${toc('parent-note')}, ${toc('child-note')}, ${toc('other-note')}`), false);
+  assert.ok(present(qaDir, 'root') && await exists(toc('recap-page')), '主对话和独立复述保留');
+  const recap = JSON.parse(fs.readFileSync(path.join(qaDir, 'recap.json')));
+  assert.equal(recap.blocks[0].kept, fixtureQa.blocks[0].kept, '收藏的思维模型保留');
   assert.deepEqual(browserErrors, []);
-  console.log('通过：分步图吸顶、翻步位置、Markdown 与图解、模式恢复、划选追问、复述与收藏、模型档位、主题、卡片、重命名、后台生成、停止和移动端。');
+  console.log('通过：分步图吸顶、翻步位置、Markdown 与图解、模式恢复、划选追问、目录删除、复述与收藏、模型档位、主题、卡片、重命名、后台生成、停止和移动端。');
 } finally {
   ws?.close();
   await Promise.all([shut(browser), shut(server)]);

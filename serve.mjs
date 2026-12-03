@@ -222,6 +222,9 @@ async function handle(req, res) {
         const to = path.join(ROOT, '_deleted', slug + '-备注', path.relative(data, f));
         fs.mkdirSync(path.dirname(to), { recursive: true });
         fs.renameSync(f, to);
+        // 刚回答完的问答也能删；不再把归档的问答从任务缓存带回页面。
+        const job = ANSWERS.get(dir);
+        if (job?.qa && p.get('path') === 'qa/' + job.qa.id) ANSWERS.delete(dir);
       }
       return json(res, 200, { ok: true });
     }

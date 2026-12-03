@@ -131,6 +131,12 @@ a { color: var(--accent); }
 .toc-i.on-path { color: var(--ink); }
 .toc-i.now { color: var(--accent); background: var(--accent-soft); font-weight: 600; }
 .toc-i[data-tag]::after { content: ''; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--te); }
+.toc-row { display: flex; align-items: stretch; border-radius: 6px; }
+.toc-row:has(.now) { background: var(--accent-soft); }
+.toc-row .toc-i { flex: 1; min-width: 0; }
+.toc-row .cdel { flex: none; max-width: 70%; padding: 3px 8px; border-radius: 6px; line-height: 1.35; }
+.toc-row .cdel:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.toc-row .cdel:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .trail { font-size: 13px; line-height: 1.55; }
 .trail-h { margin: 0 0 8px; color: var(--ink-3); font-size: 12px; }
 .trail ol { list-style: none; margin: 0; padding: 0; }
@@ -1306,7 +1312,9 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     const item = (t) => {
       const label = pageLabel(t);
       const kids = kidsOf(t);
-      return '<li><button type="button" class="toc-i' + (t && t !== RT ? '' : ' toc-root') + (t === S.page ? ' now' : onPath.has(t) ? ' on-path' : '') + '" data-go="' + esc(t) + '"' + tagAttr(t) + ' title="' + esc(label) + '"><span>' + esc(label) + '</span></button>' +
+      const go = '<button type="button" class="toc-i' + (t && t !== RT ? '' : ' toc-root') + (t === S.page ? ' now' : onPath.has(t) ? ' on-path' : '') + '" data-go="' + esc(t) + '"' + tagAttr(t) + (t === S.page ? ' aria-current="page"' : '') + ' title="' + esc(label) + '"><span>' + esc(label) + '</span></button>';
+      const del = t && t !== RT && !retellOf(t) ? delHTML(t, '', label) : '';
+      return '<li>' + (del ? '<div class="toc-row">' + go + del + '</div>' : go) +
         (kids.length ? '<ul>' + kids.map(item).join('') + '</ul>' : '') + '</li>';
     };
     // 开头那一页、「复述」当标题，它们下面的页不缩进，省出横向的地方
@@ -1358,8 +1366,13 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     return '<section class="thread-head"' + tagAttr(t) + '><div class="q-quote">' + esc(an.text) + '</div><p class="hint">' + (src ? '出自「' + esc(short(src.q, 40)) + '」的回答 · ' : '') +
       '<button type="button" class="linkish" data-back="' + esc(t) + '">回到原文</button>' + (headOf(t) ? ' · ' + cpickHTML(t, 'cpick') + delHTML(t, ' · ') : '') + '</p></section>';
   }
-  // 删掉一条备注的按钮。正在回答的那条不给删
-  const delHTML = (t, sep) => (S.pending && notePages(t).includes(S.pending.t) ? '' : (sep || '') + '<button type="button" class="cdel' + (delArm === t ? ' arm' : '') + '" data-del="' + esc(t) + '">' + delLabel(t) + '</button>');
+  // 删掉一条备注的按钮。它或下级正在回答时不给删；目录里的按钮读出要删哪一页
+  function delHTML(t, sep = '', title = '') {
+    if (S.pending && notePages(t).includes(S.pending.t)) return '';
+    const label = delLabel(t);
+    const a11y = title ? ' data-del-title="' + esc(title) + '" aria-label="' + esc(label + '：' + title) + '"' : '';
+    return sep + '<button type="button" class="cdel' + (delArm === t ? ' arm' : '') + '" data-del="' + esc(t) + '"' + a11y + '>' + label + '</button>';
+  }
   // 侧栏的一张备注卡片：引用的那段、这条备注里的问答、追问框
   function cardHTML(n) {
     const qs = pageQAs(n.t);
@@ -1413,6 +1426,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     const notes = qs.flatMap((q) => notesOn(q.id));
     const trail = t ? trailHTML() : '';
     const oldToc = document.querySelector('#stream .toc');
+    const focusedDel = oldToc?.contains(active) ? active.dataset.del : undefined;
     const tocTop = oldToc ? oldToc.scrollTop : 0;
     $('stream').innerHTML = (S.qas.length ? '<nav class="toc" aria-label="目录">' + tocHTML() + '</nav>' : '') +
       '<div class="main" id="main">' + (trail ? '<nav class="trail inline" aria-label="这一页是怎么来的">' + trail + '</nav>' : '') + main + '</div><aside class="rail" id="rail" aria-label="备注">' + notes.map(cardHTML).join('') + '</aside>';
@@ -1425,6 +1439,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
       if (now && S.tocPage !== t && toc.offsetParent) {
         if (now.offsetTop < toc.scrollTop || now.offsetTop > toc.scrollTop + toc.clientHeight - 60) toc.scrollTop = now.offsetTop - 40;
       }
+      if (focusedDel) (toc.querySelector('[data-del="' + CSS.escape(focusedDel) + '"]') || now)?.focus({ preventScroll: true });
       S.tocPage = t;
     }
     fixDrawings($('stream'));
@@ -1520,7 +1535,12 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     return more ? '连下面 ' + more + ' 条备注一起删' : '确定删除';
   }
   function showArm() {
-    document.querySelectorAll('[data-del]').forEach((b) => { b.classList.toggle('arm', b.dataset.del === delArm); b.textContent = delLabel(b.dataset.del); });
+    document.querySelectorAll('[data-del]').forEach((b) => {
+      const label = delLabel(b.dataset.del);
+      b.classList.toggle('arm', b.dataset.del === delArm);
+      b.textContent = label;
+      if (b.dataset.delTitle) b.setAttribute('aria-label', label + '：' + b.dataset.delTitle);
+    });
   }
   function disarmDelete() {
     clearTimeout(delTimer);
@@ -2296,7 +2316,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   $('map-close').addEventListener('click', closeMap);
   $('modal-close').addEventListener('click', () => { $('modal').hidden = true; });
   $('modal').addEventListener('click', (e) => { if (e.target === $('modal')) $('modal').hidden = true; });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('modal').hidden = true; hideBar(); closeColorPop(); closeMap(); } });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { disarmDelete(); $('modal').hidden = true; hideBar(); closeColorPop(); closeMap(); } });
 
   // ---------- 启动 ----------
   S.page = pageFromHash();
