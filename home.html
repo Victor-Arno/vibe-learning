@@ -109,19 +109,36 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
 .dw svg { display: block; width: 100%; height: auto; max-height: 300px; overflow: visible; fill: var(--ink); font-family: var(--f-body); font-size: 14px; }
 </style>
 
+<link rel="stylesheet" href="/_app/workspace.css">
+<body class="workspace">
+<header class="vl-header"><div class="vl-header-in">
+  <a href="/" class="vl-brand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5c3-1.4 6-.9 9 1.5 3-2.4 6-2.9 9-1.5v12c-3-1.4-6-.9-9 1.5-3-2.4-6-2.9-9-1.5zM12 8v12"/><path d="M18 1.5v3m-1.5-1.5h3"/></svg>Vibe Learning</a>
+  <a class="vl-header-link" href="#models" id="saved-link" hidden>思维模型 <span aria-hidden="true">↘</span></a>
+</div></header>
 <main class="home" id="home">
   <header class="course-head" id="course-head" hidden></header>
-  <h1 id="home-title">Vibe Learning</h1>
-  <form class="ask-row" id="new">
-    <label for="q" hidden>想学什么</label>
-    <textarea id="q" rows="1" placeholder="想学什么？" autofocus></textarea>
-    <button type="submit" class="send" id="go" title="开始（Enter）" aria-label="开始"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-  </form>
-  <div class="starters" id="starters" hidden></div>
-  <p class="status" id="status" hidden></p>
-  <div id="projects" hidden><p class="list-h">我的学习</p><div class="list" id="list"></div></div>
-  <div id="models" hidden><p class="list-h">思维模型</p><div class="mlist" id="mlist"></div></div>
+  <section class="vl-hero" id="hero" aria-labelledby="home-title">
+    <p class="vl-kicker">学习工作台</p>
+    <h1 id="home-title">今天想学什么？</h1>
+    <p class="vl-subtitle">从一个问题开始，让 Codex 边讲边画。</p>
+    <form class="ask-row" id="new">
+      <textarea id="q" rows="1" maxlength="4000" aria-label="想学什么" placeholder="输入一个想弄懂的问题…"></textarea>
+      <div class="vl-ask-tools"><select id="home-model" class="vl-model" aria-label="选择模型"><option value="">Codex 默认</option></select>
+        <button type="submit" class="send" id="go" title="开始（Enter）" aria-label="开始"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      </div>
+    </form>
+    <div class="starters" id="starters"></div>
+    <p class="status" id="status" role="status" hidden></p>
+  </section>
+  <section id="projects" aria-label="我的学习">
+    <div class="vl-library-head"><div><h2>我的学习</h2><p id="project-count"></p></div>
+      <div class="vl-filters"><input class="vl-search" id="search" type="search" aria-label="搜索对话" placeholder="搜索对话…"><select class="vl-sort" id="sort" aria-label="排序"><option value="recent">最近更新</option><option value="title">按名称</option></select></div>
+    </div>
+    <div class="list plist" id="list"></div>
+  </section>
+  <section id="models" hidden><h2 class="list-h">思维模型</h2><div class="mlist" id="mlist"></div></section>
 </main>
+<script src="/_app/controls.js"></script>
 <script src="/_vendor/purify.min.js"></script>
 <script type="application/json" id="home-data">__HOME_JSON__</script>
 <script>
@@ -144,10 +161,18 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
     const d = new Date(t);
     return (d.getFullYear() === new Date().getFullYear() ? '' : d.getFullYear() + ' 年 ') + (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日';
   }
-  // 一个项目一张卡片，右下角能删（课程那张叠起来的卡片不能删）
-  const card = (t) => '<div class="pw"><a class="proj" href="/' + encodeURIComponent(t.slug) + '/"><b>' + esc(t.title) + '</b><p>' + esc(t.last || t.scope) + '</p><span>' +
-    [t.count ? t.count + ' 个问题' : '', t.preparing ? '正在准备' : '', ago(t.at)].filter(Boolean).join(' · ') + '</span></a>' +
-    '<button type="button" class="pdel' + (delArm === t.slug ? ' arm' : '') + '" data-del="' + esc(t.slug) + '"' + (deleting.has(t.slug) ? ' disabled' : '') + '>' + delLabel(t.slug) + '</button></div>';
+  const controls = window.VibeControls;
+  const getModel = controls?.modelPicker($('home-model'), 'home-model') || (() => '');
+  const pins = new Set((controls?.read('pins') || '').split(',').filter(Boolean));
+  const pinIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m13 3 8 8-4 1-3 3v3l-2 2-8-8 2-2h3l3-3zM8 16l-5 5"/></svg>';
+  const editIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 5.5 4 4M4 20l4-.8L20 7a2.8 2.8 0 0 0-4-4L4.8 15z"/></svg>';
+  const live = (on) => on ? '<small class="vl-live">生成中</small>' : '';
+  // 删除、置顶、重命名是链接旁边独立的按钮，键盘和触屏都能操作。
+  const card = (t) => '<div class="pw"><a class="proj" href="/' + encodeURIComponent(t.slug) + '/"><b>' + esc(t.title) + '</b><p>' + esc(t.last || t.scope || '还没有问答') + '</p><span>' +
+    [t.count + ' 个问题', !t.answering && t.preparing ? '正在准备' : '', ago(t.at)].filter(Boolean).join(' · ') + '</span>' + live(t.answering) + '</a><div class="vl-card-tools">' +
+    '<button type="button" class="vl-action" data-pin="' + esc(t.slug) + '" aria-label="置顶" title="置顶" aria-pressed="' + pins.has(t.slug) + '">' + pinIcon + '</button>' +
+    '<button type="button" class="vl-action" data-rename="' + esc(t.slug) + '" title="重命名" aria-label="重命名">' + editIcon + '</button>' +
+    '<button type="button" class="pdel' + (delArm === t.slug ? ' arm' : '') + '" data-del="' + esc(t.slug) + '"' + (deleting.has(t.slug) ? ' disabled' : '') + '>' + delLabel(t.slug) + '</button></div></div>';
   // 删除要点两下：第一下变成「确定删除」，再点才删；点到别处、过 5 秒就恢复。按项目记着，每隔几秒重画列表也还在
   let delArm = null;
   let delTimer = 0;
@@ -166,6 +191,8 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
     try {
       const r = await fetch('/api/project?slug=' + encodeURIComponent(slug), { method: 'DELETE' });
       if (!r.ok && r.status !== 404) throw new Error('delete');
+      pins.delete(slug);
+      controls?.write('pins', [...pins].join(','));
       data.topics = (data.topics || []).filter((t) => t.slug !== slug);
       data.models = (data.models || []).filter((m) => m.slug !== slug);
       say('');
@@ -177,6 +204,22 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
     if (!data.course) renderModels();
   }
   document.addEventListener('click', (e) => {
+    const action = e.target.closest('[data-pin], [data-rename]');
+    if (action?.dataset.pin) {
+      const slug = action.dataset.pin;
+      if (pins.has(slug)) pins.delete(slug); else pins.add(slug);
+      controls?.write('pins', [...pins].join(','));
+      render();
+      document.querySelector('[data-pin="' + CSS.escape(slug) + '"]')?.focus();
+    } else if (action?.dataset.rename) {
+      const t = data.topics.find((item) => item.slug === action.dataset.rename);
+      if (t) controls?.rename(t.slug, t.title, (topic) => {
+        const item = data.topics.find((v) => v.slug === topic.slug);
+        if (item) item.title = topic.title;
+        render();
+        setTimeout(() => document.querySelector('[data-rename="' + CSS.escape(t.slug) + '"]')?.focus(), 0);
+      });
+    }
     const b = e.target.closest('[data-del]');
     if (!b) { if (delArm) arm(null); return; }
     e.preventDefault();
@@ -202,16 +245,19 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
       if (!groups[k]) { groups[k] = { group: t.course, lessons: [] }; items.push(groups[k]); }
       groups[k].lessons.push(t);
     }
-    $('projects').hidden = !ts.length;
-    $('home').classList.toggle('has-list', ts.length > 0);
-    $('starters').hidden = ts.length > 0;
-    $('list').innerHTML = items.map((it) => {
+    $('project-count').textContent = ts.length + ' 个学习主题' + (ts.some((t) => t.answering) ? ' · ' + ts.filter((t) => t.answering).length + ' 个生成中' : '');
+    const query = $('search').value.trim().toLocaleLowerCase();
+    const matches = (t) => [t.title, t.last, t.scope, t.course?.name].some((v) => v && v.toLocaleLowerCase().includes(query));
+    const visible = items.filter((item) => !query || (item.group ? item.lessons.some(matches) : matches(item)));
+    visible.sort((a, b) => (Number(pins.has(b.slug)) - Number(pins.has(a.slug))) || ($('sort').value === 'title' ? (a.group?.name || a.title).localeCompare(b.group?.name || b.title, 'zh-CN') : 0));
+    const next = visible.map((it) => {
       if (!it.group) return card(it);
       const ls = it.lessons;
       const n = asked(ls);
       return '<a class="proj stack" href="' + courseUrl(it.group) + '"><b>' + esc(it.group.name) + '</b><p>' + esc(it.group.teacher) + '</p><span>' +
-        [ls.length + ' 集', n ? n + ' 个问题' : '', ago(ls[0].at)].filter(Boolean).join(' · ') + '</span></a>';
-    }).join('');
+        [ls.length + ' 集', n ? n + ' 个问题' : '', ago(ls[0].at)].filter(Boolean).join(' · ') + '</span>' + live(ls.some((t) => t.answering)) + '</a>';
+    }).join('') || '<p class="vl-empty">' + (query ? '没有匹配的对话。' : '还没有学习记录。') + '</p>';
+    if (next !== listHTML) { $('list').innerHTML = next; listHTML = next; }
   }
   // 一门课的页：按第几集排，一集一张卡片
   function renderCourse(ts) {
@@ -219,17 +265,19 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
     const c = ls[0] ? ls[0].course : { name: data.course, teacher: '' };
     document.title = c.name + ' · Vibe Learning';
     $('home').classList.add('course-view');
-    $('home-title').hidden = true;
-    $('new').hidden = true;
+    $('hero').hidden = true;
     $('models').hidden = true;
     $('course-head').hidden = false;
     $('course-head').innerHTML = '<a class="back" href="/"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>我的学习</a>' +
       '<h1>' + esc(c.name) + '</h1><p>' + [c.teacher, ls.length ? ls.length + ' 集' : '', hours(ls)].filter(Boolean).map(esc).join(' · ') + '</p>';
     $('projects').hidden = false;
-    $('projects').querySelector('.list-h').hidden = true;
     $('list').innerHTML = ls.length ? ls.map((t) => '<a class="proj" href="/' + encodeURIComponent(t.slug) + '/"><small>' + esc(['第 ' + t.course.no + ' 集', t.course.duration.replace(/:\d\d$/, '')].filter(Boolean).join(' · ')) + '</small><b>' + esc(t.title.replace(/^[A-Za-z]+\d+\s+/, '')) + '</b><p>' + esc(t.scope) + '</p><span>' +
-      [t.count ? t.count + ' 个问题' : '', ago(t.at)].filter(Boolean).join(' · ') + '</span></a>').join('') : '<p class="status">这门课还没有内容。</p>';
+      [t.count ? t.count + ' 个问题' : '', ago(t.at)].filter(Boolean).join(' · ') + '</span>' + live(t.answering) + '</a>').join('') : '<p class="status">这门课还没有内容。</p>';
   }
+  let listHTML;
+  $('sort').value = controls?.read('sort') === 'title' ? 'title' : 'recent';
+  $('sort').addEventListener('change', () => { controls?.write('sort', $('sort').value); render(); });
+  $('search').addEventListener('input', render);
   render();
 
   // 思维模型：图和学习页里一样清理（去掉脚本和外部资源，链接只留图里自己的 #id），再给每张图里的 id 加前缀，几张图都叫 arrow 也不会串
@@ -258,10 +306,11 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
   let modelSig = '';
   function renderModels() {
     const ms = data.models || [];
-    const sig = ms.map((m) => m.slug + m.qa + m.i + m.at).join();
+    const sig = ms.map((m) => m.slug + m.qa + m.i + m.at + m.project).join();
     if (sig === modelSig) return;
     modelSig = sig;
     $('models').hidden = !ms.length;
+    $('saved-link').hidden = !ms.length;
     $('mlist').innerHTML = ms.map((m) => '<a class="model" href="/' + encodeURIComponent(m.slug) + '/#t=' + encodeURIComponent(m.thread) + '&q=' + encodeURIComponent(m.qa) + '&i=' + m.i + '" title="' + esc(m.alt) + '">' +
       '<div class="dw">' + drawing(m.svg) + '</div><b>' + esc(m.title || '思维模型') + '</b><span>' + [esc(m.project), ago(m.at)].filter(Boolean).join(' · ') + '</span></a>').join('');
     fixIds($('mlist'));
@@ -270,7 +319,8 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
 
   const q = $('q');
   const fit = () => { q.style.height = 'auto'; q.style.height = Math.min(200, q.scrollHeight + 2) + 'px'; };
-  q.addEventListener('input', fit);
+  q.addEventListener('input', () => { fit(); $('go').disabled = !q.value.trim(); });
+  $('go').disabled = true;
   q.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); start(); }
   });
@@ -283,7 +333,8 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
     if (!b || busy) return;
     q.value = b.textContent;
     fit();
-    start();
+    $('go').disabled = false;
+    q.focus();
   });
   const say = (msg) => { $('status').textContent = msg; $('status').hidden = !msg; };
 
@@ -296,10 +347,10 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
     $('go').disabled = true;
     say('');
     try {
-      const r = await fetch('/api/new', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q: text }) });
+      const r = await fetch('/api/new', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q: text, model: getModel() }) });
       const j = await r.json();
       if (!r.ok || !j.slug) throw new Error(j.error || 'new');
-      location.href = '/' + encodeURIComponent(j.slug) + '/?ask=' + encodeURIComponent(text);
+      location.href = '/' + encodeURIComponent(j.slug) + '/';
     } catch {
       say(location.protocol === 'file:' ? '没连上本机服务。' : '没开成，再试一次。');
       busy = false;
@@ -319,7 +370,9 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
       if (!data.course) renderModels();
     } catch { /* 服务暂时连不上，下一轮再试 */ }
   }
-  setInterval(poll, 4000);
+  setInterval(poll, 2000);
+  window.addEventListener('pageshow', () => { if (busy) { busy = false; $('go').disabled = !q.value.trim(); } poll(); });
 })();
 </script>
+</body>
 </html>

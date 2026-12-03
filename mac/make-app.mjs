@@ -16,7 +16,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.dirname(HERE);
 const NAME = 'Vibe Learning';
 const ID = 'local.visual-learning';
-const ENV = ['VIBE_LEARNING_HOME', 'VIBE_LEARNING_PORT', 'VISUAL_LEARNING_HOME', 'VISUAL_LEARNING_PORT'];
+const ENV = ['CODEX_HOME', 'VIBE_LEARNING_HOME', 'VIBE_LEARNING_PORT', 'VISUAL_LEARNING_HOME', 'VISUAL_LEARNING_PORT'];
 
 if (process.platform !== 'darwin') {
   console.error('只能在 Mac 上用。');
@@ -38,6 +38,7 @@ if (fs.existsSync(app)) {
 }
 
 const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+const node = process.env.VIBE_LEARNING_NODE_BIN || process.execPath;
 const exports = [['PATH', process.env.PATH], ...ENV.map((k) => [k, process.env[k]])].filter(([, v]) => v).map(([k, v]) => `export ${k}=${q(v)}`);
 const launcher = `#!/bin/bash
 # 由 ${q(path.join(REPO, 'mac', 'make-app.mjs'))} 生成。服务没开就在后台开起来，再在浏览器里打开首页。
@@ -48,7 +49,7 @@ while IFS= read -r line; do
     http_proxy=*|https_proxy=*|all_proxy=*|no_proxy=*|HTTP_PROXY=*|HTTPS_PROXY=*|ALL_PROXY=*|NO_PROXY=*) export "$line" ;;
   esac
 done < <(/usr/bin/perl -e 'alarm 5; exec @ARGV' "\${SHELL:-/bin/zsh}" -lic 'echo __VIBE_ENV__; env' 2>/dev/null </dev/null | /usr/bin/sed -n '/^__VIBE_ENV__$/,$p')
-out=$(${q(process.execPath)} ${q(path.join(REPO, 'serve.mjs'))} 2>&1) && exit 0
+out=$(${q(node)} ${q(path.join(REPO, 'serve.mjs'))} 2>&1) && exit 0
 /usr/bin/osascript - "$out" <<'EOF'
 on run argv
   display alert "${NAME} 没能打开" message (item 1 of argv) as critical

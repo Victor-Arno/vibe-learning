@@ -1,3 +1,4 @@
+import { VIEW_KINDS, scan, toBlocks } from './answer.mjs';
 // 学习页的生成和检查。服务每次打开一个学习项目，都用这里现场把 topic.json 和回答格式（answer-spec.md）
 // 填进 template.html；改了模板，所有项目下次打开就是新的。build.mjs、check.mjs 也用这里。
 import fs from 'node:fs';
@@ -23,13 +24,16 @@ export function renderTopic(dir) {
   return '<!DOCTYPE html>\n<html lang="zh-CN">\n' + template
     .replace('__TITLE__', () => escapeHtml(topic.title || 'Vibe Learning'))
     .replace('__TOPIC_JSON__', () => embed(topic))
+    .replace('__ANSWER_PARSER__', () => `const VIEW_KINDS = ${JSON.stringify(VIEW_KINDS)};
+${scan}
+${toBlocks}`)
     .replace('__SPEC_JSON__', () => embed(spec)) + '\n</html>\n';
 }
 
 // 页面代码最后改动的时间：模板或回答格式改了，开着的页面就刷新
 export function codeRev() {
   const m = (f) => { try { return fs.statSync(path.join(HERE, f)).mtimeMs; } catch { return 0; } };
-  return Math.max(m('template.html'), m('answer-spec.md'), m('home.html'));
+  return Math.max(m('template.html'), m('answer-spec.md'), m('home.html'), m('controls.js'), m('workspace.css'));
 }
 
 // 首页用：每个学习项目的标题、问了几个问题、最后问的是什么、什么时候
@@ -79,7 +83,7 @@ export function listModels(root) {
 }
 
 // 检查一个项目的 topic.json 和问答。页面会尽量照样显示，这里只给提醒
-const KINDS = ['draw', 'steps', 'tree', 'web', 'flow', 'compare', 'cause', 'analogy', 'layers', 'instance', 'timeline', 'scale', 'formula'];
+const KINDS = VIEW_KINDS;
 const WREL = ['contains', 'partOf', 'isa', 'kind', 'needs', 'usedBy', 'causes', 'because', 'contrast', 'extends', 'example'];
 
 export function checkTopic(dir) {

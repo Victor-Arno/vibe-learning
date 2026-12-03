@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="stylesheet" href="/_vendor/katex/katex.min.css">
 <style>
-/* 学习页：一问一答。学习者问，Claude 答，每个回答配一张图。别的都不要。 */
+/* 学习页：一问一答。学习者问，Codex 答，每个回答配一张图。别的都不要。 */
 :root {
   color-scheme: light dark;
   --paper: #F2F4F7;
@@ -189,7 +189,7 @@ button.trail-i:hover { color: var(--accent); }
 .send.stop { background: var(--ink); color: var(--sheet); }
 #ask-status { margin-top: 6px; }
 
-/* ---------- 选中一段：问 Claude、标记 ---------- */
+/* ---------- 选中一段：问 Codex、标记 ---------- */
 mark.hl { background: var(--marker); color: var(--marker-ink); border-radius: 2px; cursor: pointer; }
 tspan.hl { fill: var(--r-causes); font-weight: 700; cursor: pointer; }
 tspan.cm { text-decoration: underline; cursor: pointer; }
@@ -317,7 +317,7 @@ tspan.cm.on { fill: var(--accent); }
 .v-bottom { margin: 0; font-size: 14px; color: var(--ink-2); }
 small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5; font-weight: 400; }
 
-/* draw：Claude 自己画的图（SVG）。颜色、字体从页面继承，图里写 style="fill:var(--accent)" 这样的颜色变量 */
+/* draw：Codex 自己画的图（SVG）。颜色、字体从页面继承，图里写 style="fill:var(--accent)" 这样的颜色变量 */
 .dw svg { display: block; width: 100%; height: auto; margin: 0 auto; overflow: visible; fill: var(--ink); font-family: var(--f-body); font-size: 14px; }
 .card .dw { cursor: zoom-in; }
 
@@ -547,12 +547,14 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
 </style>
+<link rel="stylesheet" href="/_app/workspace.css">
 
 <div class="app" id="app">
   <header class="top">
     <a class="btn home" href="/" title="首页" aria-label="首页"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></a>
     <button type="button" class="btn" id="btn-back">← 返回</button>
     <nav class="crumbs" id="crumbs" aria-label="在哪一页"></nav>
+    <button class="btn" id="btn-rename" type="button" aria-label="重命名对话" title="重命名对话" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 5.5 4 4M4 20l4-.8L20 7a2.8 2.8 0 0 0-4-4L4.8 15z"/></svg></button>
     <nav class="parts-nav" id="parts-nav" aria-label="这一集分几段" hidden><button type="button" data-part="pre">预习</button><button type="button" data-part="learn">学</button><button type="button" data-part="review">复习</button></nav>
     <button type="button" class="btn" id="btn-video" hidden>视频</button>
     <button type="button" class="btn" id="btn-retells" data-go="~r" hidden>复述</button>
@@ -565,7 +567,8 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
       <div class="grid"><div class="composer-in">
         <div class="ask-row">
           <label class="sr" for="ask-input">你的问题</label>
-          <textarea id="ask-input" rows="1" placeholder="想到什么就问"></textarea>
+          <textarea id="ask-input" rows="1" maxlength="10000" placeholder="想到什么就问"></textarea>
+          <select id="chat-model" class="vl-model" aria-label="选择模型"><option value="">Codex 默认</option></select>
           <button type="button" class="send stop" id="btn-stop" title="停止回答" aria-label="停止回答" hidden><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5" fill="currentColor"/></svg></button>
           <button type="submit" class="send" id="btn-send" title="问（Enter）" aria-label="问"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         </div>
@@ -581,6 +584,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 <div class="toast" id="toast" role="status" hidden></div>
 <div class="vid" id="vid" hidden><div class="vid-head" id="vid-head"><b id="vid-title">视频</b><button type="button" class="btn sm" id="vid-size">放大</button><button type="button" class="btn sm" id="vid-close">关闭</button></div><video id="vid-el" controls preload="none" playsinline></video></div>
 
+<script src="/_app/controls.js"></script>
 <script src="/_vendor/marked.min.js"></script>
 <script src="/_vendor/purify.min.js"></script>
 <script src="/_vendor/katex/katex.min.js"></script>
@@ -609,12 +613,13 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   const KINDS = { draw: '图', steps: '一步步的图', tree: '组成', web: '关系', flow: '流程', compare: '对比', cause: '因果', analogy: '类比', layers: '分层', instance: '实物', timeline: '历史', scale: '尺度', formula: '公式' };
   const REL = { contains: '包含', partOf: '属于', isa: '是一种', kind: '它的一种', needs: '依赖', usedBy: '被依赖', causes: '导致', because: '起因', contrast: '对比', extends: '延伸', example: '例子' };
   const ERR = {
-    no_cli: '这台电脑上找不到 claude 命令。装好 Claude Code 后，重新打开学习页。',
-    service_down: '连不上本机服务，它可能关了。点一下 Vibe Learning 图标，或者在 Claude Code 里打 /vibe-learning，再回来问。',
-    rate_limited: 'Claude 现在太忙，或者你的用量到上限了。过一会儿再试。',
-    session_expired: 'Claude Code 没有登录。在终端运行 claude 登录一次，再回来问。',
+    no_cli: '这台电脑上找不到 codex 命令。装好 Codex CLI 后，重新打开学习页。',
+    service_down: '连不上本机服务，它可能关了。点一下 Vibe Learning 图标，再回来问。',
+    rate_limited: 'Codex 现在太忙，或者你的用量到上限了。过一会儿再试。',
+    session_expired: 'Codex 或其模型供应商未通过认证。检查终端里的 Codex 配置（如用 ChatGPT 登录，可运行 codex login），再回来问。',
     prompt_too_large: '这次带的材料太长了。换个更具体的问题试试。',
-    network: '连不上 Claude。先看看终端里的 Claude Code 能不能用；上网要开代理的话，打开代理再问一次。',
+    network: '连不上 Codex。先看看终端里的 Codex 能不能用；上网要开代理的话，打开代理再问一次。',
+    save_failed: '回答已生成，但没能保存到本机。请检查数据目录后再试。',
     upstream_error: '连接中断了。再问一次试试。',
   };
 
@@ -623,7 +628,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     DOMPurify.addHook('afterSanitizeAttributes', (el) => {
       if (el.tagName === 'A' && /^https?:/i.test(el.getAttribute('href') || '')) { el.setAttribute('target', '_blank'); el.setAttribute('rel', 'noopener'); }
     });
-    // Claude 画的图只能引用图里自己的东西：链接只留 #id，样式里不许 url(外面的地址)
+    // Codex 画的图只能引用图里自己的东西：链接只留 #id，样式里不许 url(外面的地址)
     DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
       if (node.namespaceURI !== SVG_NS) return;
       const v = String(data.attrValue || '');
@@ -641,7 +646,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 
   // ---------- 状态 ----------
   const S = {
-    sample: undefined, // undefined：连接中；null：用不了
+    jobs: undefined, // undefined：连接中；null：用不了
     db: null,
     qas: [],
     pending: null,
@@ -850,32 +855,9 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     return '';
   }
 
-  // ---------- 解析 Claude 的输出：一行一个 JSON ----------
+  // ---------- 解析 Codex 的输出：一行一个 JSON ----------
   // objs 是已经写完的对象；tail 是最后一个还没写完的对象从哪开始（没有就是 -1）
-  function scan(text) {
-    const objs = [];
-    let depth = 0;
-    let start = -1;
-    let inStr = false;
-    let escp = false;
-    for (let i = 0; i < text.length; i++) {
-      const ch = text[i];
-      if (inStr) {
-        if (escp) escp = false;
-        else if (ch === '\\') escp = true;
-        else if (ch === '"') inStr = false;
-        continue;
-      }
-      if (ch === '"') { if (depth > 0) inStr = true; continue; }
-      if (ch === '{') { if (depth === 0) start = i; depth++; }
-      else if (ch === '}' && depth > 0) {
-        depth--;
-        if (depth === 0) { try { objs.push(JSON.parse(text.slice(start, i + 1))); } catch { /* 坏的一行跳过 */ } start = -1; }
-      }
-    }
-    return { objs, tail: depth > 0 ? start : -1 };
-  }
-  const parseObjects = (text) => scan(text).objs;
+  __ANSWER_PARSER__
   // 流式显示：把还没写完的对象补上引号和括号，先画出已经到的部分。
   // 先试直接补全（正在写的字也能显示）；不行就退到上一个逗号或闭合括号再补
   function repair(s) {
@@ -902,18 +884,6 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     for (const t of tries) { try { return JSON.parse(t); } catch { /* 试下一个 */ } }
     return null;
   }
-  function toBlocks(objs, raw) {
-    const blocks = [];
-    for (const o of objs) {
-      if (!o || typeof o !== 'object') continue;
-      if (o.t === 'text' && str(o.md)) blocks.push({ t: 'text', md: String(o.md) });
-      else if (o.t === 'view' && RENDER[o.kind]) blocks.push(o);
-      else if (o.t === 'saved' && str(o.path)) blocks.push({ t: 'saved', path: String(o.path), note: String(o.note || '') });
-    }
-    if (!blocks.length && str(raw)) blocks.push({ t: 'text', md: String(raw).trim() });
-    return blocks;
-  }
-
   // ---------- 页：开头那一页，加上每条备注各是一页 ----------
   // 问答的 thread 写着它在哪一页（没有就是开头那一页）。一条备注的第一个问答带着 anchor：
   // 它从哪个问答的回答里、选中的哪一段长出来（start、end 是那段在回答文字里的位置）
@@ -933,14 +903,14 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     if (!t) return null;
     if (S.draft && S.draft.t === t && S.draft.anchor) return S.draft.anchor;
     const q = S.qas.find((x) => x.thread === t && x.anchor);
-    return q ? q.anchor : null;
+    return q ? q.anchor : (S.pending?.t === t ? S.pending.anchor : null);
   }
   // 从这个问答的回答里长出来的备注，按在回答里的先后
   function notesOn(qaId) {
     const seen = new Set();
     const out = [];
     for (const q of S.qas) if (q.anchor && q.anchor.qa === qaId && !seen.has(q.thread)) { seen.add(q.thread); out.push({ t: q.thread, anchor: q.anchor }); }
-    if (S.draft && S.draft.anchor && S.draft.anchor.qa === qaId && !seen.has(S.draft.t)) out.push({ t: S.draft.t, anchor: S.draft.anchor });
+    for (const d of [S.draft, S.pending]) if (d?.anchor?.qa === qaId && !seen.has(d.t)) { seen.add(d.t); out.push({ t: d.t, anchor: d.anchor }); }
     return out.sort((a, b) => a.anchor.start - b.anchor.start);
   }
   // 复述：学习者点了某个回答白框上的图标，开一页，用自己的话讲他理解的模型。这一页第一个问答带着 retell：
@@ -950,7 +920,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     if (!t || t === RT) return null;
     const q = S.qas.find((x) => x.thread === t && x.retell);
     if (q) return q.retell;
-    return S.draft && S.draft.t === t && S.draft.retell ? S.draft.retell : null;
+    return (S.draft?.t === t ? S.draft.retell : null) || (S.pending?.t === t ? S.pending.retell : null) || null;
   }
   // 所有复述页，最近说过话的在前。还没说第一句的（刚点开的）只在它打开着的时候算
   function retellPages() {
@@ -990,7 +960,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   const tagAttr = (t) => (colorOf(t) ? ' data-tag="' + colorOf(t) + '"' : '');
   const cpickHTML = (t, cls) => '<button type="button" class="' + cls + '" data-cpick="' + esc(t) + '"' + tagAttr(t) + ' title="给这一页标颜色" aria-label="给这一页标颜色">' + (cls === 'cpick' ? '颜色' : '') + '</button>';
 
-  // ---------- 给 Claude 的材料 ----------
+  // ---------- 给 Codex 的材料 ----------
   function qaGist(qa) {
     const views = arr(qa.blocks).filter((b) => b.t === 'view').map((b) => (b.title ? '「' + b.title + '」' : KINDS[b.kind] || '') + (b.alt ? '：' + b.alt : ''));
     return '问：' + qa.q + '\n答：' + answerText(qa).slice(0, 400) + (views.length ? '\n配的图：' + views.join('、') : '');
@@ -1059,7 +1029,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
       '你是学习者的导师。他在自己电脑上的学习页面里问你问题；页面会把你的输出画成带图的回答。',
       '学习者：' + (TOPIC.learner || '没有说明'),
       '主题：' + TOPIC.title + (TOPIC.scope ? '。他想弄懂：' + TOPIC.scope : ''),
-      '资料在哪（只有 files/ 可以写）：\n' + sources,
+      '相关资料（路径只作参考，导师不读取本机文件）：\n' + sources,
       TOPIC.brief ? '【底稿：整理好的背景】\n' + TOPIC.brief : '',
       '【回答格式】\n' + SPEC,
       courseBrief(t, near),
@@ -1075,67 +1045,99 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 
   // ---------- 问 ----------
   function ready() {
-    if (S.sample === undefined) { toast('正在连接本机服务，稍等一下。'); return false; }
-    if (!S.sample) { toast('现在用不了网页里的 Claude。在终端里对 Claude Code 说「打开学习页」，从它打开的页面来问。'); return false; }
+    if (S.jobs === undefined) { toast('正在连接本机服务，稍等一下。'); return false; }
+    if (!S.jobs) { toast('现在用不了网页里的 Codex。点一下 Vibe Learning 图标，再回来问。'); return false; }
     if (S.pending) { toast('上一个问题还在回答，等它答完。'); return false; }
     return true;
   }
+  const controls = window.VibeControls;
+  const getModel = controls?.modelPicker($('chat-model'), 'chat-model.' + TOPIC.slug, TOPIC.model) || (() => TOPIC.model || '');
+  let lastJob = null;
+  let checkingJob = false;
+  let sendingJob = false;
   // t：问在哪一页（默认是现在打开的这一页）；card：在侧栏的备注卡片里问
-  async function ask(question, opt) {
-    opt = opt || {};
-    const t = opt.t != null ? opt.t : S.page;
+  async function ask(question, opt = {}) {
+    const t = opt.t ?? S.page;
     question = String(question || '').trim();
     if (!question || !ready()) return;
-    const draft = S.draft && S.draft.t === t ? S.draft : null;
-    const p = { q: question, t, anchor: draft ? draft.anchor : null, retell: draft && !pageQAs(t).length ? draft.retell || null : null, card: !!opt.card, near: !t && !opt.card ? nearLesson() : null, text: '', status: '', started: Date.now(), ctl: new AbortController() };
+    const draft = S.draft?.t === t ? S.draft : null;
+    const p = { id: newId(), q: question, t, anchor: draft?.anchor, retell: draft && !pageQAs(t).length ? draft.retell : undefined,
+      card: !!opt.card, near: !t && !opt.card ? nearLesson() : null, text: '', status: '', started: Date.now(), model: getModel() };
+    const prompt = buildPrompt(question, t, p.card, p.near);
     S.pending = p;
+    sendingJob = true;
     if (p.card) { delete S.inputs[t]; S.active = t; } else { $('ask-input').value = ''; autosize(); }
     renderStream(!p.card && !p.near);
-    // 课程里在某一块旁边问的：回答接在那一块后面，滚过去看它
-    if (p.near) { const el = $('pending'); if (el) el.closest('.qa').scrollIntoView({ block: 'start' }); }
+    if (p.near) $('pending')?.closest('.qa').scrollIntoView({ block: 'start' });
     renderComposer();
-    const tick = setInterval(renderPendingStatus, 1000);
     try {
-      const r = await S.sample([{ role: 'user', content: buildPrompt(question, t, p.card, p.near) }], {
-        signal: p.ctl.signal,
-        onText: ({ text }) => {
-          p.text = text;
-          p.status = ''; // 查完资料开始写了
-          // 每来一小段就重画，一帧最多画一次
-          if (!p.frame) p.frame = requestAnimationFrame(() => { p.frame = 0; if (S.pending === p) renderPending(); });
-        },
-        onStatus: (st, reset) => {
-          p.status = st;
-          if (reset) { p.text = ''; renderPending(); } else renderPendingStatus();
-        },
-      });
-      const objs = parseObjects(r.text);
-      await settle(p, toBlocks(objs, objs.length ? '' : r.text));
-    } catch (e) {
-      const code = (e && e.code) || 'upstream_error';
-      const blocks = toBlocks(parseObjects((e && e.text) || p.text), '');
-      if (blocks.length && code !== 'cancelled') await settle(p, blocks, true);
-      else {
-        S.pending = null;
-        if (p.card) S.inputs[t] = question;
-        else if (!$('ask-input').value) { $('ask-input').value = question; autosize(); }
-        renderStream();
-      }
-      if (code !== 'cancelled') toast(ERR[code] || ERR.upstream_error);
-    } finally {
-      clearInterval(tick);
-      if (S.pending === p) S.pending = null;
-      renderComposer();
-    }
+      const job = await S.jobs.start({ id: p.id, q: p.q, t, anchor: p.anchor, retell: p.retell, card: p.card, near: p.near, model: p.model, prompt });
+      if (job.id !== p.id) { restoreQuestion(p); toast('这个对话已有一个问题在回答。'); }
+      applyJob(job);
+    } catch {
+      // POST 可能已到服务，只是浏览器没收到回应。先查回这次任务，避免重复提问。
+      try {
+        const { job } = await S.jobs.status();
+        if (job?.id === p.id) { applyJob(job); return; }
+      } catch { /* 服务连不上 */ }
+      S.pending = null;
+      restoreQuestion(p);
+      renderStream();
+      toast(ERR.service_down);
+    } finally { sendingJob = false; renderComposer(); }
   }
-  async function settle(p, blocks, interrupted) {
-    S.pending = null;
-    const qa = { id: newId(), at: now(), q: p.q, thread: p.t || undefined, near: p.near || undefined, anchor: p.anchor || undefined, retell: p.retell || undefined, blocks, interrupted: interrupted || undefined };
-    for (const k of Object.keys(S.stepAt)) if (k.startsWith('pending:')) { S.stepAt[qa.id + ':' + k.slice(8)] = S.stepAt[k]; delete S.stepAt[k]; }
-    S.qas.push(qa);
-    if (S.draft && S.draft.t === p.t) S.draft = null;
-    renderStream();
-    await saveQA(qa);
+  function restoreQuestion(p) {
+    if (p.card) { if (!S.inputs[p.t]) S.inputs[p.t] = p.q; }
+    else if (p.t === S.page && !$('ask-input').value) { $('ask-input').value = p.q; autosize(); }
+  }
+  function applyJob(job) {
+    if (!job) {
+      if (S.pending) {
+        restoreQuestion(S.pending);
+        S.pending = null;
+        renderStream();
+        toast('本机服务已重启，之前的回答没有完成。');
+      }
+      lastJob = null;
+      return;
+    }
+    lastJob = job;
+    if (job.state === 'running') {
+      const same = S.pending?.id === job.id;
+      S.pending = job;
+      if (!same && job.card) S.active = job.t;
+      if (same) renderPending(); else renderStream();
+    } else {
+      const p = S.pending?.id === job.id ? S.pending : null;
+      S.pending = null;
+      for (const k of Object.keys(S.stepAt)) if (k.startsWith('pending:')) {
+        if (job.qa) S.stepAt[job.id + ':' + k.slice(8)] = S.stepAt[k];
+        delete S.stepAt[k];
+      }
+      if (job.qa) {
+        if (!S.qas.some((q) => q.id === job.id)) S.qas.push(job.qa);
+        if (S.draft?.t === job.t) S.draft = null;
+      } else if (p) restoreQuestion(p);
+      if (job.error && job.error !== 'cancelled') toast(ERR[job.error] || ERR.upstream_error);
+      renderStream();
+    }
+    renderComposer();
+  }
+  async function refreshJob() {
+    if (!S.jobs || sendingJob || checkingJob) return;
+    checkingJob = true;
+    const previous = lastJob;
+    const pendingId = S.pending?.id;
+    try {
+      const state = await S.jobs.status(previous);
+      if (!sendingJob && lastJob === previous && S.pending?.id === pendingId && !state.unchanged) applyJob(state.job);
+    } catch { /* 断开页面连接不停止任务；下一轮继续接 */ }
+    finally { checkingJob = false; }
+  }
+  async function stopAnswer() {
+    if (!S.pending || sendingJob) return;
+    try { await S.jobs.stop(S.pending.id); await refreshJob(); }
+    catch { toast(ERR.service_down); }
   }
 
   // ---------- 存储（本机服务，见 serve.mjs） ----------
@@ -1157,7 +1159,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   const ICON_RETELL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7.5L7 21v-3.5H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z"/><path d="M14.9 11.3a2.9 2.9 0 1 1-1-2.4M14.3 7.1l-.4 1.8 1.8.4"/></svg>';
   const iconKeep = (on) => '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h10a1 1 0 0 1 1 1V20.5l-6-4-6 4V4.5a1 1 0 0 1 1-1z"/><path class="k-plus" d="' + (on ? 'M9 10.2l2.2 2.2 4-4.2' : 'M12 7v6.5M8.75 10.25h6.5') + '"/></svg>';
   // 给一步步的图记上是哪个回答的第几块：页面重画后还翻在那一页。
-  // class 后面跟什么都认（layer、says……）：以前只认 layer，话画在图里的一步步的图一重画（比如点「问 Claude」）就跳回第一页
+  // class 后面跟什么都认（layer、says……）：以前只认 layer，话画在图里的一步步的图一重画（比如点「问 Codex」）就跳回第一页
   const keySteps = (h, key) => h.replace(/<div class="st(?: [^"]*)?">/, (m) => m.slice(0, -1) + ' data-key="' + esc(key) + '">');
   const keyedBlockHTML = (b, key) => (b && b.t === 'view' && b.kind === 'steps' ? keySteps(blockHTML(b, key), key) : blockHTML(b, key));
   function qaHTML(qa) {
@@ -1173,10 +1175,11 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
       const on = !!b.kept;
       return h.replace(/^<figure class="view-fig/, '<figure class="view-fig keepable').replace(/<\/figure>$/, '<button type="button" class="ico keep' + (on ? ' on' : '') + '" data-keep="' + esc(qa.id) + '" data-i="' + i + '" aria-label="' + (on ? '已收进思维模型' : '收进思维模型') + '" data-tip="' + (on ? '已收进思维模型' : '收进思维模型') + '">' + iconKeep(on) + '</button></figure>');
     }).join('');
+    const model = qa.model ? '<span class="qa-model" title="回答使用的模型">' + esc(qa.model) + '</span>' : '';
     const rt = inRetell ? '' : '<button type="button" class="ico rt' + (retellsOf(qa.id).length ? ' on' : '') + '" data-retell="' + esc(qa.id) + '" aria-label="复述" data-tip="复述">' + ICON_RETELL + '</button>';
     // 课程里：预先放好的笔记带 lesson；学习者在笔记某一块旁边问的（near），接在那一块后面，往里缩一点
     const cls = isLesson(qa) ? ' lesson' : !qa.thread && qa.near && COURSE() ? ' asked' : '';
-    return '<article class="qa' + cls + '" id="qa-' + esc(qa.id) + '" data-qa="' + esc(qa.id) + '"><div class="q">' + esc(qa.q) + '</div>' +
+    return '<article class="qa' + cls + '" id="qa-' + esc(qa.id) + '" data-qa="' + esc(qa.id) + '"><div class="q">' + esc(qa.q) + model + '</div>' +
       '<div class="a">' + inner + (qa.interrupted ? '<p class="hint">回答中断了，上面是收到的部分。</p>' : '') + rt + '</div></article>';
   }
   // 一页的问答。课程的开头那一页：这一集的标题，然后笔记一块一块排下来，分三段；
@@ -1289,12 +1292,12 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   // 正在回答：写完的块照常画，最后一块边收边画；文字后面跟一个闪烁的光标
   function pendingInner() {
     const { objs, tail } = scan(S.pending.text);
-    // 一步步的图边写边翻：记在 pending:第几块 上，写完换成回答的 id（settle）
+    // 一步步的图边写边翻：记在 pending:第几块 上，写完换成回答的 id（applyJob）
     const done = toBlocks(objs, '');
     let h = done.map((b, i) => (b.t === 'view' && b.kind === 'steps' ? keySteps(blockHTML(b), 'pending:' + i) : blockHTML(b))).join('');
     const o = tail >= 0 ? repair(S.pending.text.slice(tail)) : null;
     if (o && o.t === 'text' && str(o.md)) h += '<div class="md a-text typing">' + md(o.md) + '</div>';
-    else if (o && o.t === 'view' && RENDER[o.kind]) h += o.kind === 'steps' ? keySteps(viewHTML(o, true), 'pending:' + done.length) : viewHTML(o, true);
+    else if (o && o.t === 'view' && VIEW_KINDS.includes(o.kind)) h += o.kind === 'steps' ? keySteps(viewHTML(o, true), 'pending:' + done.length) : viewHTML(o, true);
     S.pending.phase = o && o.t === 'view' ? '在画图' : '';
     return h + '<div class="status" id="pending-status">' + esc(statusText()) + '</div>';
   }
@@ -1714,15 +1717,16 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 
   function renderComposer() {
     const busy = !!S.pending;
-    const off = !S.sample;
+    const off = !S.jobs;
     $('btn-send').disabled = busy || off;
     $('btn-send').hidden = busy;
     $('btn-stop').hidden = !busy;
+    $('btn-stop').disabled = sendingJob;
     $('ask-input').disabled = off;
     // 这里只放状态（连接中、连不上、正在回答），不放操作说明
-    $('ask-status').textContent = S.sample === undefined ? '正在连接本机服务…'
-      : off ? '没连上本机服务，只能看，不能问。在终端里对 Claude Code 说「打开学习页」。'
-      : busy ? '回答中 · ' + statusText()
+    $('ask-status').textContent = S.jobs === undefined ? '正在连接本机服务…'
+      : off ? '没连上本机服务，只能看，不能问。点一下 Vibe Learning 图标。'
+      : busy ? '回答中 · ' + (S.pending.model ? S.pending.model + ' · ' : '') + statusText()
       : '';
     $('ask-status').hidden = !$('ask-status').textContent;
   }
@@ -1826,7 +1830,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   }
   function showBar(info, rect) {
     SB = info;
-    bar.innerHTML = (info.in === 'q' ? '' : '<button type="button" data-sb="note">问 Claude</button>') + (info.mark != null ? '<button type="button" data-sb="unmark">取消标记</button>' : '<button type="button" data-sb="mark">标记</button>');
+    bar.innerHTML = (info.in === 'q' ? '' : '<button type="button" data-sb="note">问 Codex</button>') + (info.mark != null ? '<button type="button" data-sb="unmark">取消标记</button>' : '<button type="button" data-sb="mark">标记</button>');
     bar.hidden = false;
     const w = bar.offsetWidth;
     const h = bar.offsetHeight;
@@ -1841,7 +1845,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     if (info) showBar(info, info.rect);
     else hideBar();
   }
-  // 选中一段问 Claude：侧栏出一张新备注卡片，在卡片里问
+  // 选中一段问 Codex：侧栏出一张新备注卡片，在卡片里问
   // 选中的范围去掉两头的空白
   function trimRange(full, start, end) {
     let a = Math.min(start, end);
@@ -2164,7 +2168,9 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); ask($('ask-input').value); }
   });
   $('ask-input').addEventListener('input', autosize);
-  $('btn-stop').addEventListener('click', () => { if (S.pending) S.pending.ctl.abort(); });
+  $('btn-stop').addEventListener('click', stopAnswer);
+  $('btn-rename').hidden = !controls || !TOPIC.slug;
+  $('btn-rename').addEventListener('click', () => controls?.rename(TOPIC.slug, TOPIC.title, setTopic));
   $('btn-map').addEventListener('click', openMap);
   // 返回：开着地图就先关上地图；不然退回上一步
   $('btn-back').addEventListener('click', goBack);
@@ -2188,17 +2194,30 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   renderComposer();
 
   connectLocal().then((svc) => {
-    S.sample = svc ? svc.sample : null;
-    S.db = svc ? svc.db : null;
-    S.files = svc ? svc.files : null;
+    S.jobs = svc?.jobs ?? null;
+    S.db = svc?.db ?? null;
+    S.files = svc?.files ?? null;
     if (svc) {
       let first = true;
-      svc.db.collection('qa').orderBy('at').onSnapshot((s) => {
-        if (S.pending) return;
+      svc.db.collection('qa').orderBy('at').onSnapshot(async (s) => {
         S.qas = s.docs.map((d) => d.data()).filter((q) => q && q.id);
         if (S.draft && S.draft.retell && pageQAs(S.draft.t).length) S.draft = null;
-        if (first) { first = false; show({ qa: hashParam('q') || undefined, fig: hashParam('i') || undefined }); askFromHome(); } else renderStream();
+        if (first) {
+          first = false;
+          await refreshJob();
+          show({ qa: hashParam('q') || undefined, fig: hashParam('i') || undefined });
+          askFromHome();
+        } else renderStream();
       });
+      let lastCheck = 0;
+      setInterval(() => {
+        if (document.visibilityState === 'hidden') return;
+        const time = Date.now();
+        if (S.pending || time - lastCheck >= 1800) { lastCheck = time; refreshJob(); }
+        if (S.pending) renderPendingStatus();
+      }, 500);
+      window.addEventListener('pageshow', refreshJob);
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshJob(); });
     }
     renderComposer();
   });
@@ -2220,7 +2239,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
       if (!r.ok) throw fail('unavailable');
       return r.json();
     }
-    // 每两秒问一次服务哪些文件变了，变了的重新取。Claude Code 改了文件，页面也能看到
+    // 每两秒问一次服务哪些文件变了，变了的重新取。Codex 改了文件，页面也能看到
     let revs = first.docs;
     let page = first.page;
     let topicRev = first.topic;
@@ -2256,48 +2275,21 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
       collection: (col) => ({ orderBy: (order) => ({ onSnapshot: (cb) => { const s = { key: col, order, cb, sig: null, seq: 0 }; subs.add(s); fire(s); } }) }),
     };
     const files = { read: (name) => call('api/file?name=' + q(name)) };
-    // 问 Claude：服务转给本机的 claude -p，一行一行流回来
-    async function sample(turns, opts) {
-      opts = opts || {};
-      const aborted = () => !!(opts.signal && opts.signal.aborted);
-      let text = '';
-      let end = null;
-      let r;
-      try {
-        r = await fetch('api/ask', Object.assign(body('POST', { turns }), { signal: opts.signal }));
-      } catch { throw fail(aborted() ? 'cancelled' : 'service_down', { text }); }
-      if (!r.ok || !r.body) throw fail('upstream_error', { text });
-      const reader = r.body.getReader();
-      const dec = new TextDecoder();
-      let buf = '';
-      try {
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buf += dec.decode(value, { stream: true });
-          let i;
-          while ((i = buf.indexOf('\n')) >= 0) {
-            const line = buf.slice(0, i);
-            buf = buf.slice(i + 1);
-            let m;
-            try { m = JSON.parse(line); } catch { continue; }
-            if (typeof m.delta === 'string') {
-              text += m.delta;
-              if (opts.onText) opts.onText({ text, delta: m.delta });
-            } else if (typeof m.status === 'string') {
-              if (m.reset) text = '';
-              if (opts.onStatus) opts.onStatus(m.status, !!m.reset);
-            } else end = m;
-          }
-        }
-      } catch { throw fail(aborted() ? 'cancelled' : 'upstream_error', { text }); }
-      if (!end) throw fail('upstream_error', { text });
-      if (end.error) throw fail(end.error, { text: end.text || text, message: end.message });
-      return { text: end.text || text };
-    }
-    return { db, sample, files };
+    const jobs = {
+      status: (known) => call('api/ask' + (known ? '?id=' + q(known.id) + '&rev=' + known.rev : '')),
+      stop: (id) => call('api/stop', body('POST', { id })),
+      async start(question) {
+        const init = body('POST', question);
+        init.keepalive = new TextEncoder().encode(init.body).length <= 60000;
+        const r = await fetch('api/ask', init);
+        const out = await r.json();
+        if (!out.job) throw fail(out.error || 'upstream_error');
+        return out.job;
+      },
+    };
+    return { db, jobs, files };
   }
-  // Claude Code 重新生成了学习页：手上没事就直接刷新，有没发出去的字就先提醒
+  // Codex 重新生成了学习页：手上没事就直接刷新，有没发出去的字就先提醒
   // 首页上写的那句话带在地址里（?ask=）：项目还是空的，就直接问它
   function askFromHome() {
     const q = new URLSearchParams(location.search).get('ask');
@@ -2311,10 +2303,13 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
       const r = await fetch('api/topic', { cache: 'no-store' });
       const j = await r.json();
       if (!j || !j.topic) return;
-      TOPIC = j.topic;
-      document.title = TOPIC.title || document.title;
-      if (S.pending) renderCrumbs(); else renderStream();
+      setTopic(j.topic);
     } catch { /* 下一轮再说 */ }
+  }
+  function setTopic(topic) {
+    TOPIC = topic;
+    document.title = TOPIC.title || document.title;
+    if (S.pending) renderCrumbs(); else renderStream();
   }
   function pageChanged() {
     const typing = $('ask-input').value.trim();

@@ -14,6 +14,11 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { renderTopic, checkTopic, HERE } from './render.mjs';
 
+if (process.argv[2] === '--workspace') {
+  await import('./workspace-check.mjs');
+  process.exit(0);
+}
+
 const dir = path.resolve(process.argv[2] ?? '.');
 const lint = checkTopic(dir);
 for (const w of lint.warnings) console.warn('提醒：' + w);
@@ -22,7 +27,7 @@ if (lint.errors.length) {
   process.exit(1);
 }
 // 页面从本机服务的 /_vendor/ 取开源库；这里用 file:// 打开，换成 vendor/ 的文件地址
-const pageHtml = renderTopic(dir).replaceAll('"/_vendor/', '"' + pathToFileURL(path.join(HERE, 'vendor')).href + '/');
+const pageHtml = renderTopic(dir).replaceAll('"/_app/', '"' + pathToFileURL(HERE).href + '/').replaceAll('"/_vendor/', '"' + pathToFileURL(path.join(HERE, 'vendor')).href + '/');
 const chrome = process.env.CHROME || [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/Applications/Chromium.app/Contents/MacOS/Chromium',
