@@ -191,7 +191,7 @@ button.trail-i:hover { color: var(--accent); }
 .send { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 50%; padding: 0; background: var(--accent); color: var(--accent-ink); cursor: pointer; transition: background .15s, transform .1s; }
 .send:hover { background: color-mix(in srgb, var(--accent) 85%, var(--ink)); }
 .send:active { transform: scale(.94); }
-.ask-row:has(#ask-input:placeholder-shown) #btn-send, .send:disabled { background: color-mix(in srgb, var(--ink-3) 28%, var(--paper)); color: var(--sheet); cursor: default; transform: none; }
+.ask-row:has(#ask-input:placeholder-shown) #btn-send:not([data-resume]), .send:disabled { background: color-mix(in srgb, var(--ink-3) 28%, var(--paper)); color: var(--sheet); cursor: default; transform: none; }
 .send.stop { background: var(--ink); color: var(--sheet); }
 #ask-status { margin-top: 6px; }
 
@@ -225,7 +225,7 @@ tspan.cm.on { fill: var(--accent); }
 .card-input { min-width: 0; flex: 1; resize: none; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); padding: 6px 9px; font-size: 13.5px; line-height: 1.5; max-height: 120px; }
 .card-input:focus { outline: none; border-color: var(--accent); }
 .card:not(.on) .card-question { display: none; }
-.card-input:placeholder-shown + .send { background: color-mix(in srgb, var(--ink-3) 28%, var(--paper)); color: var(--sheet); cursor: default; }
+.card-input:placeholder-shown + .send:not([data-resume]) { background: color-mix(in srgb, var(--ink-3) 28%, var(--paper)); color: var(--sheet); cursor: default; }
 .card-options .vl-model { flex: 1; max-width: none; }
 .card-options :is(select, button) { min-height: 32px; }
 @media (pointer: coarse) {
@@ -656,6 +656,8 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     session_expired: 'Codex 或其模型供应商未通过认证。检查终端里的 Codex 配置（如用 ChatGPT 登录，可运行 codex login），再回来问。',
     prompt_too_large: '这次带的材料太长了。换个更具体的问题试试。',
     network: '连不上 Codex。先看看终端里的 Codex 能不能用；上网要开代理的话，打开代理再问一次。',
+    timeout: '这次回答达到 5 分钟上限，已停止。',
+    resume_unavailable: '上次的任务不能继续了，可以重新提问。',
     effort: '当前模型不支持这档推理强度。改用默认档位后再试。',
     save_failed: '回答已生成，但没能保存到本机。请检查数据目录后再试。',
     upstream_error: '连接中断了。再问一次试试。',
@@ -979,14 +981,14 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     if (!t) return null;
     if (S.draft && S.draft.t === t && S.draft.anchor) return S.draft.anchor;
     const q = S.qas.find((x) => x.thread === t && x.anchor);
-    return q ? q.anchor : (S.pending?.t === t ? S.pending.anchor : null);
+    return q ? q.anchor : ((S.pending?.t === t ? S.pending : resumeFor(t))?.anchor || null);
   }
   // 从这个问答的回答里长出来的备注，按在回答里的先后
   function notesOn(qaId) {
     const seen = new Set();
     const out = [];
     for (const q of S.qas) if (q.anchor && q.anchor.qa === qaId && !seen.has(q.thread)) { seen.add(q.thread); out.push({ t: q.thread, anchor: q.anchor }); }
-    for (const d of [S.draft, S.pending]) if (d?.anchor?.qa === qaId && !seen.has(d.t)) { seen.add(d.t); out.push({ t: d.t, anchor: d.anchor }); }
+    for (const d of [S.draft, S.pending, failedJob()]) if (d?.anchor?.qa === qaId && !seen.has(d.t)) { seen.add(d.t); out.push({ t: d.t, anchor: d.anchor }); }
     return out.sort((a, b) => a.anchor.start - b.anchor.start);
   }
   // 复述：学习者点了某个回答白框上的图标，开一页，用自己的话讲他理解的模型。这一页第一个问答带着 retell：
@@ -996,7 +998,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     if (!t || t === RT) return null;
     const q = S.qas.find((x) => x.thread === t && x.retell);
     if (q) return q.retell;
-    return (S.draft?.t === t ? S.draft.retell : null) || (S.pending?.t === t ? S.pending.retell : null) || null;
+    return (S.draft?.t === t ? S.draft.retell : null) || (S.pending?.t === t ? S.pending.retell : resumeFor(t)?.retell) || null;
   }
   // 所有复述页，最近说过话的在前。还没说第一句的（刚点开的）只在它打开着的时候算
   function retellPages() {
@@ -1123,7 +1125,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   function ready() {
     if (S.jobs === undefined) { toast('正在连接本机服务，稍等一下。'); return false; }
     if (!S.jobs) { toast('现在用不了网页里的 Codex。点一下 Vibe Learning 图标，再回来问。'); return false; }
-    if (S.pending) { toast('上一个问题还在回答，等它答完。'); return false; }
+    if (S.pending || sendingJob) { toast('上一个问题还在回答，等它答完。'); return false; }
     return true;
   }
   const controls = window.VibeControls;
@@ -1155,6 +1157,33 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   let lastJob = null;
   let checkingJob = false;
   let sendingJob = false;
+  const failedJob = () => !S.pending && lastJob?.resumable ? lastJob : null;
+  const resumeFor = (t) => { const job = failedJob(); return job?.t === t ? job : null; };
+  const resumeLabel = '继续上次回答';
+  function submitQuestion(question, opt = {}) {
+    const previous = resumeFor(opt.t ?? S.page);
+    if (previous && !question.trim()) resumeAnswer(previous);
+    else ask(question, opt);
+  }
+  async function resumeAnswer(previous) {
+    if (!ready()) return;
+    sendingJob = true;
+    S.pending = { ...previous, continuing: true, started: Date.now() };
+    renderStream();
+    $('pending')?.scrollIntoView({ block: 'nearest' });
+    try {
+      applyJob(await S.jobs.resume(previous));
+    } catch (error) {
+      S.pending = null;
+      // 回应丢了就接回服务上的任务，不再发送另一份续写请求。
+      try {
+        const { job } = await S.jobs.status();
+        applyJob(job);
+        if (job?.id === previous.id && job.rev > previous.rev) return;
+      } catch { renderStream(); }
+      toast(ERR[error?.code] || ERR.service_down);
+    } finally { sendingJob = false; renderComposer(); }
+  }
   // t：问在哪一页（默认是现在打开的这一页）；card：在侧栏的备注卡片里问
   async function ask(question, opt = {}) {
     const t = opt.t ?? S.page;
@@ -1195,14 +1224,17 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   function applyJob(job) {
     if (!job) {
       if (S.pending) {
-        restoreQuestion(S.pending);
+        if (!S.pending.continuing || !qaById(S.pending.id)) restoreQuestion(S.pending);
         S.pending = null;
         renderStream();
         toast('本机服务已重启，之前的回答没有完成。');
       }
+      const hadFailure = lastJob?.resumable;
       lastJob = null;
+      if (hadFailure) renderStream();
       return;
     }
+    if (!lastJob && job.card && job.resumable && !S.active) S.active = job.t;
     lastJob = job;
     if (job.state === 'running') {
       const same = S.pending?.id === job.id;
@@ -1213,13 +1245,18 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
       const p = S.pending?.id === job.id ? S.pending : null;
       S.pending = null;
       for (const k of Object.keys(S.stepAt)) if (k.startsWith('pending:')) {
-        if (job.qa) S.stepAt[job.id + ':' + k.slice(8)] = S.stepAt[k];
+        if (job.qa && job.error !== 'cancelled') {
+          const i = (job.blockOffset || 0) + Number(k.slice(8));
+          if (i < job.qa.blocks.length) S.stepAt[job.id + ':' + i] = S.stepAt[k];
+        }
         delete S.stepAt[k];
       }
       if (job.qa) {
-        if (!S.qas.some((q) => q.id === job.id)) S.qas.push(job.qa);
+        const i = S.qas.findIndex((q) => q.id === job.id);
+        if (i < 0) S.qas.push(job.qa);
+        else if (job.continuing) S.qas[i] = job.qa;
         if (S.draft?.t === job.t) S.draft = null;
-      } else if (p) restoreQuestion(p);
+      } else if (p && !job.resumable) restoreQuestion(p);
       if (job.error && job.error !== 'cancelled') toast(ERR[job.error] || ERR.upstream_error);
       renderStream();
     }
@@ -1284,14 +1321,20 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     const rt = inRetell ? '' : '<button type="button" class="ico rt' + (retellsOf(qa.id).length ? ' on' : '') + '" data-retell="' + esc(qa.id) + '" aria-label="复述" data-tip="复述">' + ICON_RETELL + '</button>';
     // 课程里：预先放好的笔记带 lesson；学习者在笔记某一块旁边问的（near），接在那一块后面，往里缩一点
     const cls = isLesson(qa) ? ' lesson' : !qa.thread && qa.near && COURSE() ? ' asked' : '';
+    const pending = S.pending?.id === qa.id ? pendingSlot() : '';
     return '<article class="qa' + cls + '" id="qa-' + esc(qa.id) + '" data-qa="' + esc(qa.id) + '"><div class="q">' + esc(qa.q) + model + '</div>' +
-      '<div class="a">' + inner + (qa.interrupted ? '<p class="hint">回答中断了，上面是收到的部分。</p>' : '') + rt + '</div></article>';
+      '<div class="a">' + inner + (pending || interruptedHint(qa)) + rt + '</div></article>';
   }
   // 一页的问答。课程的开头那一页：这一集的标题，然后笔记一块一块排下来，分三段；
   // 学习者在某一块旁边问的（near），接在那一块后面；正在回答的也放在那里
+  const pendingSlot = () => '<div id="pending">' + pendingInner() + '</div>';
+  const interruptedHint = (qa) => qa.interrupted ? '<p class="hint">回答中断了，上面是收到的部分。</p>' : '';
+  const emptyFailure = '<p class="hint">回答中断了，没收到可保留的内容。</p>';
   function streamHTML(t, qs) {
-    const p = S.pending && S.pending.t === t ? S.pending : null;
-    const pend = () => '<article class="qa' + (p.near ? ' asked' : '') + '"><div class="q">' + esc(p.q) + '</div><div class="a" id="pending">' + pendingInner() + '</div></article>';
+    const task = (S.pending?.t === t ? S.pending : resumeFor(t));
+    const p = task && !qs.some((q) => q.id === task.id) ? task : null;
+    const pend = () => '<article class="qa' + (p.near ? ' asked' : '') + '"><div class="q">' + esc(p.q) + '</div>' +
+      (S.pending ? '<div class="a" id="pending">' + pendingInner() : '<div class="a">' + emptyFailure) + '</div></article>';
     const lessons = !t && COURSE() ? qs.filter(isLesson) : [];
     if (!lessons.length) return qs.map(qaHTML).join('') + (p ? pend() : '');
     const ids = new Set(lessons.map((q) => q.id));
@@ -1389,16 +1432,20 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     const qs = pageQAs(n.t);
     const pend = S.pending && S.pending.t === n.t;
     const draft = S.draft && S.draft.t === n.t;
-    const count = qs.length + (pend ? 1 : 0);
+    const task = pend ? S.pending : resumeFor(n.t);
+    const shown = task && !qs.some((q) => q.id === task.id);
+    const count = qs.length + (shown ? 1 : 0);
     // 卡片里的一步步的图也记着翻到哪一页，和整页里同一个回答用同一个记号
-    let body = qs.map((q) => '<div class="cq">' + esc(q.q) + '</div><div class="ca">' + arr(q.blocks).map((b, i) => keyedBlockHTML(b, q.id + ':' + i, q.mode)).join('') + '</div>').join('');
-    if (pend) body += '<div class="cq">' + esc(S.pending.q) + '</div><div class="ca" id="pending">' + pendingInner() + '</div>';
+    let body = qs.map((q) => '<div class="cq">' + esc(q.q) + '</div><div class="ca">' + arr(q.blocks).map((b, i) => keyedBlockHTML(b, q.id + ':' + i, q.mode)).join('') +
+      (pend && task.id === q.id ? pendingSlot() : interruptedHint(q)) + '</div>').join('');
+    if (shown) body += '<div class="cq">' + esc(task.q) + '</div>' +
+      (pend ? '<div class="ca" id="pending">' + pendingInner() : '<div class="ca">' + emptyFailure) + '</div>';
     const btns = (count > 1 ? '<span>' + count + ' 条问答</span>' : '<span></span>') +
       (draft && !pend ? '<button type="button" class="linkish" data-cancel>取消</button>' : qs.length ? '<span class="card-acts">' + cpickHTML(n.t, 'cpick') + delHTML(n.t) + '</span>' : '');
     return '<div class="card' + (S.active === n.t ? ' on' : '') + '" data-t="' + esc(n.t) + '" data-qa="' + esc(n.anchor.qa) + '"' + tagAttr(n.t) + (qs.length ? ' title="点一下展开成整页"' : '') + '>' +
       '<div class="card-quote">' + esc(n.anchor.text) + '</div>' +
       (body ? '<div class="card-body">' + body + '</div>' : '') +
-      '<div class="card-foot"><form class="card-question" data-t="' + esc(n.t) + '"><div class="card-input-row"><textarea class="card-input" rows="1" maxlength="10000" aria-label="备注问题" data-t="' + esc(n.t) + '" placeholder="' + (count ? '追问…' : '想问这段什么？') + '">' + esc(S.inputs[n.t] || '') + '</textarea>' +
+      '<div class="card-foot"><form class="card-question" data-t="' + esc(n.t) + '"><div class="card-input-row"><textarea class="card-input" rows="1" maxlength="10000" aria-label="备注问题" data-t="' + esc(n.t) + '" placeholder="' + (resumeFor(n.t) ? resumeLabel + '…' : count ? '追问…' : '想问这段什么？') + '">' + esc(S.inputs[n.t] || '') + '</textarea>' +
       '<button type="submit" class="send" aria-label="发送追问" title="发送追问（Enter）"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>' +
       '<div class="card-option-slot"></div></form><div class="card-btns">' + btns + '</div></div></div>';
   }
@@ -1456,7 +1503,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     linkTimes($('stream'));
     applySteps($('stream'));
     for (const qa of qs) { applyMarks(qa); applyAnchors(qa); }
-    document.querySelectorAll('.card-input').forEach((el) => { if (el.value) fit(el, 120); });
+    document.querySelectorAll('.card-input').forEach((el) => { updateNoteSend(el); if (el.value) fit(el, 120); });
     if (focused) { const el = document.querySelector('.card-input[data-t="' + CSS.escape(focused) + '"]'); if (el) el.focus({ preventScroll: true }); }
     if (focusedPicker && active.isConnected) active.focus({ preventScroll: true });
     ro.disconnect();
@@ -1603,7 +1650,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     const c = COURSE();
     $('crumbs').innerHTML = (courseUrl() ? '<a class="crumb-up" href="' + courseUrl() + '" title="这门课的每一集">' + esc(c.name) + '</a><span class="crumb-sep" aria-hidden="true">/</span>' : '') +
       '<button type="button" class="crumb" data-go="" title="回到开头那一页">' + esc(TOPIC.title) + '</button>';
-    $('ask-input').placeholder = retellOf(S.page) && !pageQAs(S.page).length ? '用自己的话讲讲' : S.page ? '在这一页接着问' : '想到什么就问';
+    renderComposer();
     // 复述合集页上没有可问的；有过复述，顶栏才有「复述」
     $('ask-form').hidden = S.page === RT;
     chatMode.hidden = Boolean(retellOf(S.page));
@@ -1847,6 +1894,13 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     sc.addEventListener('pointercancel', stop);
   }
 
+  function updateSend(input, button, t, label) {
+    const resume = !!resumeFor(t) && !input.value.trim();
+    button.toggleAttribute('data-resume', resume);
+    button.setAttribute('aria-label', resume ? resumeLabel : label);
+    button.title = (resume ? resumeLabel : label) + '（Enter）';
+  }
+  const updateNoteSend = (input) => updateSend(input, input.nextElementSibling, input.dataset.t, '发送追问');
   function renderComposer() {
     const busy = !!S.pending;
     const off = !S.jobs;
@@ -1854,12 +1908,16 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     $('btn-send').hidden = busy;
     $('btn-stop').hidden = !busy;
     $('btn-stop').disabled = sendingJob;
-    $('ask-input').disabled = off;
+    const input = $('ask-input');
+    const failed = resumeFor(S.page);
+    input.disabled = off;
+    input.placeholder = failed ? resumeLabel + '…' : retellOf(S.page) && !pageQAs(S.page).length ? '用自己的话讲讲' : S.page ? '在这一页接着问' : '想到什么就问';
+    updateSend(input, $('btn-send'), S.page, '问');
     // 这里只放状态（连接中、连不上、正在回答），不放操作说明
     $('ask-status').textContent = S.jobs === undefined ? '正在连接本机服务…'
       : off ? '没连上本机服务，只能看，不能问。点一下 Vibe Learning 图标。'
       : busy ? '回答中 · ' + (S.pending.model ? S.pending.model + ' · ' : '') + statusText()
-      : '';
+      : failed ? (ERR[failed.error] || ERR.upstream_error) : '';
     $('ask-status').hidden = !$('ask-status').textContent;
   }
   function fit(el, max) {
@@ -2301,7 +2359,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     const form = e.target.closest('.card-question');
     if (!form) return;
     e.preventDefault();
-    ask(form.querySelector('.card-input').value, { t: form.dataset.t, card: true });
+    submitQuestion(form.querySelector('.card-input').value, { t: form.dataset.t, card: true });
   });
   $('stream').addEventListener('keydown', (e) => {
     const el = e.target.closest && e.target.closest('.card-input');
@@ -2313,12 +2371,13 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     if (!e.target.classList.contains('card-input')) return;
     S.inputs[e.target.dataset.t] = e.target.value;
     fit(e.target, 120);
+    updateNoteSend(e.target);
   });
-  $('ask-form').addEventListener('submit', (e) => { e.preventDefault(); ask($('ask-input').value); });
+  $('ask-form').addEventListener('submit', (e) => { e.preventDefault(); submitQuestion($('ask-input').value); });
   $('ask-input').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); ask($('ask-input').value); }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); e.target.form.requestSubmit(); }
   });
-  $('ask-input').addEventListener('input', autosize);
+  $('ask-input').addEventListener('input', () => { autosize(); renderComposer(); });
   $('btn-stop').addEventListener('click', stopAnswer);
   $('btn-rename').hidden = !controls || !TOPIC.slug;
   $('btn-rename').addEventListener('click', () => controls?.rename(TOPIC.slug, TOPIC.title, setTopic));
@@ -2429,10 +2488,12 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     const jobs = {
       status: (known) => call('api/ask' + (known ? '?id=' + q(known.id) + '&rev=' + known.rev : '')),
       stop: (id) => call('api/stop', body('POST', { id })),
-      async start(question) {
-        const init = body('POST', question);
+      start: (question) => jobs.send('ask', question),
+      resume: ({ id, rev }) => jobs.send('resume', { id, rev }),
+      async send(endpoint, data) {
+        const init = body('POST', data);
         init.keepalive = new TextEncoder().encode(init.body).length <= 60000;
-        const r = await fetch('api/ask', init);
+        const r = await fetch('api/' + endpoint, init);
         const out = await r.json();
         if (!out.job) throw fail(out.error || 'upstream_error');
         return out.job;

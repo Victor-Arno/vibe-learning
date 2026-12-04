@@ -122,7 +122,7 @@ export function startAgent({ prompt, tools, model: selectedModel, effort: select
       } else if (msg.method === 'turn/completed') {
         const turn = p.turn;
         if (turn?.status === 'completed' && text.trim()) finish({ text, model: model || 'codex', effort });
-        else if (turn?.status === 'interrupted') finish({ error: 'cancelled', text });
+        // 只有应用主动 kill 才算用户停止；上游中断也要保留可以续写的内容。
         else fail((turn?.error || protocolError)?.message || stderr);
       }
     }
@@ -139,7 +139,7 @@ export function startAgent({ prompt, tools, model: selectedModel, effort: select
     readline.createInterface({ input: child.stdout }).on('line', read);
     send({ id: 1, method: 'initialize', params: { clientInfo } });
   }, fail);
-  timer = setTimeout(() => fail('timed out'), 300000);
+  timer = setTimeout(() => fail('timed out', 'timeout'), 5 * 60000);
   return { done, kill: () => finish({ error: 'cancelled', text }) };
 }
 

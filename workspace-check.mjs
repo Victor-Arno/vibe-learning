@@ -88,6 +88,34 @@ rl.createInterface({ input: process.stdin }).on('line', (line) => {
     const text = prompt.includes('【回答格式】\n# 文字详解') && prompt.endsWith('直接输出 Markdown。');
     const visual = prompt.includes('【回答格式】') && prompt.endsWith('只输出 JSON 行。') && !prompt.includes('# 文字详解');
     if (!prep && !text && !visual) throw new Error('回答格式和请求不一致');
+    const asking = (q) => prompt.includes('【他现在问】\n' + q + '\n\n');
+    if (['回答中断回归测试', '图解中断回归测试', '空回答中断回归测试'].some(asking)) {
+      const resume = prompt.includes('【接着回答】');
+      const fence = String.fromCharCode(96).repeat(3);
+      const piece = text ? '## 第一段：已收到内容\n\n保留这一段。\n\n' + fence + 'js\nconst n = 1;'
+        : JSON.stringify({t:'text', md:'图解中已经收到的说明。'});
+      const rough = '{"t":"view","kind":"draw","svg":"<svg';
+      const finish = text ? '## 第二段：接着回答' : JSON.stringify({t:'view', kind:'draw', title:'续写补上的图',
+        svg:'<svg viewBox="0 0 60 60"><rect x="10" y="10" width="40" height="40" fill="#6c7eff"/></svg>'});
+      const delta = (d) => note('item/agentMessage/delta', {itemId:'answer', delta:d});
+      const fail = () => note('turn/completed', {turn:{status:'failed', error:{message:'429 rate limit'}}});
+      if (asking('空回答中断回归测试')) {
+        if (!existsSync(join(process.env.VIBE_LEARNING_HOME, '_answer-retry'))) { fail(); return; }
+        if (resume) throw new Error('没有收到内容时应重答原问题');
+        delta('空回答重试成功。');
+        note('turn/completed', {turn:{status:'completed'}});
+      } else if (resume) {
+        if (!prompt.includes(piece) || prompt.includes(rough)) throw new Error('应仅提供可用的部分回答');
+        if (visual && (model !== 'test-alt' || m.params.effort !== 'high')) throw new Error('续写没有沿用原来的模型或档位');
+        delta(finish);
+        note('turn/completed', {turn:{status:'completed'}});
+      } else {
+        note('error', {willRetry:true, error:{message:'429 rate limit'}});
+        delta(piece + (visual ? '\n' + rough : ''));
+        fail();
+      }
+      return;
+    }
     if (text && prompt.includes('流式阅读位置测试')) {
       const first = '第一批文字。\n\n'.repeat(35);
       const next = '第二批文字。\n\n'.repeat(35);
@@ -619,8 +647,96 @@ try {
   fs.writeFileSync(path.join(data, '_scroll-done'), '');
   await until(() => hasText('.qa:last-child:not(:has(#pending)) .a', '完成后的文字'), '长回答完成并显示保存后的文字');
   assert.ok(Math.abs(await scrollY() - afterWheel) < 2, '回答完成重新排版时也不抢阅读位置');
+  const resumeUrl = `/${fixtureTopic.slug}/api/ask`;
+  await fill('#ask-input', '回答中断回归测试');
+  await click('#btn-send');
+  const failedAnswer = await until(async () => {
+    const { job } = await get(resumeUrl);
+    return job?.state === 'failed' && job;
+  }, '模型限流后没有自动重新发起回答');
+  assert.equal(failedAnswer.error, 'rate_limited');
+  assert.equal(failedAnswer.qa.interrupted, true);
+  await nav('/');
+  await nav(`/${fixtureTopic.slug}/?check=resume`);
+  await until(() => exists('#btn-send[aria-label="继续上次回答"]:not(:disabled)'), '刷新后可继续上次未完成的回答');
+  assert.equal(await ev(`document.querySelector('#ask-input').value`), '');
+  await ev(`document.querySelector('#ask-input').focus()`);
+  await key('Enter', 13);
+  const resumed = await until(async () => {
+    const { job } = await get(resumeUrl);
+    return job?.id === failedAnswer.id && job.state === 'done' && job;
+  }, '空输入按 Enter，继续原回答');
+  assert.ok(resumed.rev > failedAnswer.rev, '同一次回答的版本向前移动');
+  assert.equal(resumed.qa.interrupted, undefined);
+  assert.equal(resumed.qa.at, failedAnswer.qa.at);
+  const partialText = failedAnswer.qa.blocks[0].md;
+  assert.equal(resumed.qa.blocks[0].md, partialText + '\n```\n\n## 第二段：接着回答');
+  await until(() => hasText('#qa-' + failedAnswer.id + ' .a', '第二段：接着回答'), '同一条问答显示续写正文');
+  assert.equal(await ev(`[...document.querySelectorAll('.qa .q')].filter(q => q.textContent.startsWith('回答中断回归测试')).length`), 1, '没有重复的问答');
+  const resumeEndpoint = resumeUrl.replace(/ask$/, 'resume');
+  const repeat = await post(resumeEndpoint, { id: failedAnswer.id, rev: failedAnswer.rev });
+  assert.deepEqual((await repeat.json()).job, resumed, '重复提交只接回现有任务');
+  assert.equal('prompt' in failedAnswer, false, '原始请求不随状态发给浏览器');
+
+  await openNote(resumed.id);
+  await fill(noteMode, 'visual', 'change');
+  await fill(noteModel, 'test-alt', 'change');
+  await click(noteEffort);
+  await fill(slider, '0');
+  await click('[data-eff-done]');
+  await fill(noteInput, '图解中断回归测试');
+  await click(noteSend);
+  const failedNote = await until(async () => {
+    const { job } = await get(resumeUrl);
+    return job?.id !== resumed.id && job?.state === 'failed' && job;
+  }, '侧栏的图解回答中断');
+  assert.equal(failedNote.effort, 'high');
+  assert.deepEqual(failedNote.qa.blocks, [{ t: 'text', md: '图解中已经收到的说明。' }], '不保存半张图');
+  const noteContinue = '#rail .card.on button[data-resume]';
+  await until(() => exists(noteContinue), '备注框可直接继续');
+  assert.equal(await exists('#btn-send[data-resume]'), false, '在主对话里不会误继续备注');
+  await fill(noteMode, 'text', 'change');
+  await fill(noteModel, 'test-default', 'change');
+  await click(noteContinue);
+  const continuedNote = await until(async () => {
+    const { job } = await get(resumeUrl);
+    return job?.id === failedNote.id && job.state === 'done' && job;
+  }, '备注用原模型、档位和图解模式完成续写');
+  assert.deepEqual(continuedNote.qa.anchor, failedNote.qa.anchor);
+  assert.deepEqual(continuedNote.qa.blocks[0], failedNote.qa.blocks[0]);
+  assert.equal(continuedNote.qa.blocks[1].title, '续写补上的图');
+  await until(() => exists('#rail .card.on .view-fig'), '侧栏仍在同一条问答显示补上的图');
+
+  async function failEmpty() {
+    await fill('#ask-input', '空回答中断回归测试');
+    await click('#btn-send');
+    const job = await until(async () => {
+      const { job } = await get(resumeUrl);
+      return job?.state === 'failed' && job;
+    }, '未收到内容就失败');
+    assert.equal(job.qa, undefined);
+    await until(() => exists('#btn-send[data-resume]'), '没收到内容也能手动重试');
+    return job;
+  }
+  const failedEmpty = await failEmpty();
+  fs.writeFileSync(path.join(data, '_answer-retry'), '');
+  await click('#btn-send');
+  await until(async () => {
+    const { job } = await get(resumeUrl);
+    return job?.id === failedEmpty.id && job.state === 'done' && job.qa.blocks[0].md === '空回答重试成功。';
+  }, '没有已保存内容时重试原问题');
+  fs.unlinkSync(path.join(data, '_answer-retry'));
+  await until(() => hasText('#qa-' + failedEmpty.id + ' .a', '空回答重试成功'), '重答的内容出现在页面');
+  const failedWithDraft = await failEmpty();
+  await fill('#ask-input', '失败后问一个新问题');
+  await ev(`document.querySelector('#ask-input').focus()`);
+  await key('Enter', 13);
+  await until(async () => {
+    const { job } = await get(resumeUrl);
+    return job?.q === '失败后问一个新问题' && job.id !== failedWithDraft.id;
+  }, '输入新问题后按 Enter 不会续写旧问题');
   assert.deepEqual(browserErrors, []);
-  console.log('通过：分步图吸顶、翻步位置、流式阅读位置、Markdown 与图解、模式恢复、划选追问、目录删除、复述与收藏、模型档位、主题、卡片、重命名、后台生成、停止和移动端。');
+  console.log('通过：分步图吸顶、翻步位置、流式阅读位置、Markdown 与图解、模式恢复、划选追问、目录删除、复述与收藏、模型档位、主题、卡片、重命名、后台生成、失败续写、停止和移动端。');
 } finally {
   ws?.close();
   await Promise.all([shut(browser), shut(server)]);

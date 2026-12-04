@@ -38,3 +38,17 @@ export function toBlocks(objs, raw) {
   if (!blocks.length && typeof raw === 'string' && raw.trim()) blocks.push({ t: 'text', md: String(raw).trim() });
   return blocks;
 }
+
+// 接在原文后面；先关掉中断时没写完的顶层代码围栏，免得新段落被当作代码。
+export function joinMarkdown(before, after) {
+  let fence = '';
+  for (const line of before.split(/\r?\n/)) {
+    const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (!match) continue;
+    const [, marker, suffix] = match;
+    if (fence) {
+      if (marker[0] === fence[0] && marker.length >= fence.length && !suffix.trim()) fence = '';
+    } else if (marker[0] === '~' || !suffix.includes('`')) fence = marker;
+  }
+  return before + (fence ? '\n' + fence : '') + '\n\n' + after.replace(/^(?:[ \t]*\r?\n)+/, '');
+}

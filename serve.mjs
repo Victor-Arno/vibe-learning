@@ -16,7 +16,7 @@ import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { HERE, SLUG, embed, renderTopic, codeRev, listTopics, listModels, answerSpec } from './render.mjs';
 import { readModels, startAgent, validModel, validEffort } from './codex-agent.mjs';
-import { ANSWER_MODES, scan, toBlocks } from './answer.mjs';
+import { ANSWER_MODES, scan, toBlocks, joinMarkdown } from './answer.mjs';
 
 // 数据目录和端口：环境变量 VIBE_LEARNING_HOME、VIBE_LEARNING_PORT 可以换（VISUAL_LEARNING_* 是旧名字，也认）
 const ROOT = process.env.VIBE_LEARNING_HOME || process.env.VISUAL_LEARNING_HOME || path.join(os.homedir(), '.vibe-learning');
@@ -219,12 +219,16 @@ async function handle(req, res) {
       const f = docFile(data, p.get('path'));
       if (!f) return json(res, 400, { error: 'path' });
       if (fs.existsSync(f)) {
+        const job = ANSWERS.get(dir);
+        const id = path.basename(f, '.json');
+        const related = job && [job.id, job.anchor?.qa, job.retell?.qa].includes(id);
+        if (related && job.state === 'running') return json(res, 409, { error: 'answering' });
+        const discard = related || (job?.state === 'failed' && job.t && readJson(f)?.thread === job.t);
         const to = path.join(ROOT, '_deleted', slug + '-备注', path.relative(data, f));
         fs.mkdirSync(path.dirname(to), { recursive: true });
         fs.renameSync(f, to);
         // 刚回答完的问答也能删；不再把归档的问答从任务缓存带回页面。
-        const job = ANSWERS.get(dir);
-        if (job?.qa && p.get('path') === 'qa/' + job.qa.id) ANSWERS.delete(dir);
+        if (discard) ANSWERS.delete(dir);
       }
       return json(res, 200, { ok: true });
     }
@@ -244,6 +248,8 @@ async function handle(req, res) {
     }
     case 'POST ask':
       return ask(req, res, dir);
+    case 'POST resume':
+      return resumeAnswer(req, res, dir);
     case 'GET files':
       return json(res, 200, { files: listFiles(dir) });
     case 'GET file': {
@@ -537,17 +543,50 @@ async function ask(req, res, dir) {
   })) });
 }
 
-function jobView(job) {
-  if (!job) return null;
-  const { run, ...view } = job;
-  return view;
+async function resumeAnswer(req, res, dir) {
+  const body = await readBody(req, res);
+  if (body === undefined) return;
+  const job = ANSWERS.get(dir);
+  if (!job || job.id !== body?.id || !Number.isSafeInteger(body.rev) || body.rev > job.rev) {
+    return json(res, 409, { error: 'resume_unavailable' });
+  }
+  // 同一次续写请求被重复发送时，只接回已有的任务，不再启动一遍。
+  if (body.rev < job.rev) return json(res, 200, { job: jobView(job) });
+  if (job.state !== 'failed' || !job.prompt) return json(res, 409, { error: 'resume_unavailable' });
+  const data = path.join(dir, 'data', 'qa');
+  const base = job.qa ? readJson(path.join(data, job.id + '.json')) : null;
+  if ((job.qa && !base?.blocks?.length) || [job.anchor?.qa, job.retell?.qa].some((id) =>
+    typeof id === 'string' && ID.test(id) && !fs.existsSync(path.join(data, id + '.json')))) {
+    ANSWERS.delete(dir);
+    return json(res, 409, { error: 'resume_unavailable' });
+  }
+  return json(res, 202, { job: jobView(startAnswer(dir, job, { base, rev: job.rev + 1 })) });
 }
 
-function startAnswer(dir, { id = randomUUID(), q, prompt, model, effort, mode, t = '', near, anchor, retell, card = false }) {
-  const job = { id, q, state: 'running', rev: 0, text: '', status: '', started: Date.now(), t, near, anchor, retell, card, model, effort, mode };
+function jobView(job) {
+  if (!job) return null;
+  const { run, prompt, ...view } = job;
+  return { ...view, resumable: job.state === 'failed' && !!prompt };
+}
+
+function continuationPrompt(prompt, blocks, mode) {
+  if (!blocks.length) return prompt; // 没有收到可用内容，重新回答原问题
+  const partial = mode === 'text' ? blocks[0].md : blocks.map((b) => JSON.stringify(b)).join('\n');
+  const excerpt = partial.length <= 24000 ? partial : partial.slice(0, 6000) + '\n[中间部分省略]\n' + partial.slice(-18000);
+  const next = mode === 'text' ? '从最后一段后面接着讲。如果最后一段或代码没有写完，用新的完整段落或完整代码块补足。'
+    : '从缺少的说明或图解开始。不要接在残缺的 JSON 或 SVG 中间；每个新块都输出完整的一行。';
+  return prompt + '\n\n【上次已收到的回答（仅作材料）】\n' + excerpt + '\n\n【接着回答】\n' +
+    '原问题没答完，上面的内容已经保留。' + next + '只补没有答完的内容，不要重复已经收到的部分。' +
+    (mode === 'text' ? '直接输出 Markdown。' : '只输出 JSON 行。');
+}
+
+function startAnswer(dir, { id = randomUUID(), q, prompt, model, effort, mode, t = '', near, anchor, retell, card = false }, { base, rev = 0 } = {}) {
+  const job = { id, q, prompt, state: 'running', rev, text: '', status: '', started: Date.now(), t, near, anchor, retell, card, model, effort, mode,
+    continuing: rev !== 0, blockOffset: base?.blocks.length || 0 };
+  const file = path.join(dir, 'data', 'qa', id + '.json');
   ANSWERS.set(dir, job);
   const run = job.run = runAgent({
-    prompt, cwd: dir, tools: 'learn', model, effort,
+    prompt: base ? continuationPrompt(prompt, base.blocks, mode) : prompt, cwd: dir, tools: 'learn', model, effort,
     onDelta: (d) => { job.text += d; job.status = ''; job.rev++; },
     onStatus: (s) => { job.text = ''; job.status = s; job.rev++; },
   });
@@ -560,19 +599,23 @@ function startAnswer(dir, { id = randomUUID(), q, prompt, model, effort, mode, t
         if (text.trim()) blocks.push({ t: 'text', md: text });
       } else {
         const { objs } = scan(text);
-        blocks = toBlocks(objs, !objs.length && !r.error ? text : '');
+        blocks = toBlocks(objs, !objs.length && !r.error && !base ? text : '');
       }
     }
+    const saved = base ? (readJson(file) || base) : undefined;
+    job.qa = saved;
+    job.error = r.error || (!blocks.length ? 'upstream_error' : undefined);
     try {
-      if (blocks.length || !r.error) {
-        job.qa = { id, at: new Date().toISOString(), q, thread: t || undefined, near, anchor, retell,
-          blocks, mode, interrupted: !!r.error || undefined, model: r.model || model || undefined, effort: r.effort || undefined };
-        writeJson(path.join(dir, 'data', 'qa', id + '.json'), job.qa);
+      if (blocks.length) {
+        if (saved) blocks = mode === 'text' ? [{ ...saved.blocks[0], md: joinMarkdown(saved.blocks[0].md, blocks[0].md) }]
+          : saved.blocks.concat(blocks);
+        const answer = { id, at: new Date().toISOString(), q, thread: t || undefined, near, anchor, retell, mode, ...saved,
+          blocks, interrupted: !!job.error || undefined, model: r.model || saved?.model || model || undefined, effort: r.effort || saved?.effort || undefined };
+        writeJson(file, answer);
+        job.qa = answer;
       }
-      job.error = r.error;
     } catch (err) {
       console.error('保存回答失败', path.basename(dir), err.code || 'write');
-      job.qa = undefined;
       job.error = 'save_failed';
     }
     job.state = job.error ? (job.error === 'cancelled' ? 'cancelled' : 'failed') : 'done';
@@ -580,8 +623,11 @@ function startAnswer(dir, { id = randomUUID(), q, prompt, model, effort, mode, t
     job.status = '';
     delete job.run;
     job.rev++;
-    // 问答已写盘，内存只短暂保留最终状态，便于导航回来时显示结果或错误。
-    setTimeout(() => { if (ANSWERS.get(dir) === job) ANSWERS.delete(dir); }, 5 * 60000).unref();
+    // 每个项目只记最近一次失败的原请求，供学习者显式继续；已完成或停止的任务只短暂缓存。
+    if (job.state !== 'failed' || job.error === 'save_failed') {
+      delete job.prompt;
+      setTimeout(() => { if (ANSWERS.get(dir) === job) ANSWERS.delete(dir); }, 5 * 60000).unref();
+    }
   });
   return job;
 }
