@@ -154,7 +154,17 @@ rl.createInterface({ input: process.stdin }).on('line', (line) => {
   }
 });
 `, { mode: 0o755 });
-const server = spawn(process.execPath, ['serve.mjs', 'run'], {
+const deadlineFlag = path.join(data, '_fast-answer-deadline');
+const fastDeadlineMs = 1500;
+const clock = path.join(tmp, 'deadline.cjs');
+fs.writeFileSync(clock, `
+const { existsSync } = require('node:fs');
+const schedule = globalThis.setTimeout;
+// 只在长回答回归期间压缩旧的五分钟计时，不必真的等五分钟。
+globalThis.setTimeout = (fn, ms, ...args) => schedule(fn,
+  ms === 5 * 60_000 && existsSync(${JSON.stringify(deadlineFlag)}) ? ${fastDeadlineMs} : ms, ...args);
+`);
+const server = spawn(process.execPath, ['--require', clock, 'serve.mjs', 'run'], {
   cwd: here, env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH, VIBE_LEARNING_HOME: data, VIBE_LEARNING_PORT: String(port) }, stdio: ['ignore', 'ignore', 'inherit'],
 });
 let browser, ws;
@@ -629,12 +639,17 @@ try {
   await nav(`/${fixtureTopic.slug}/?check=scroll`);
   await until(() => exists('#btn-send:not(:disabled)'), '流式滚动测试项目已连接');
   await fill('#chat-mode', 'text', 'change');
+  fs.writeFileSync(deadlineFlag, '');
   await fill('#ask-input', '流式阅读位置测试');
   await click('#btn-send');
   const hasText = (sel, text) => ev(`document.querySelector(${JSON.stringify(sel)})?.textContent.includes(${JSON.stringify(text)})`);
   const inStream = (body) => ev(`(()=>{const box = document.querySelector('#stream-scroll'); ${body}})()`);
   const scrollY = () => inStream('return box.scrollTop');
   await until(() => hasText('#pending', '第一批文字'), '长回答的第一批文字已显示');
+  await nap(fastDeadlineMs + 100);
+  fs.unlinkSync(deadlineFlag);
+  const resumeUrl = `/${fixtureTopic.slug}/api/ask`;
+  assert.equal((await get(resumeUrl)).job?.state, 'running', '超过原来的五分钟总时限，回答仍在生成');
   const before = await inStream('box.scrollTop = box.scrollHeight - box.clientHeight - 40; return box.scrollTop');
   fs.writeFileSync(path.join(data, '_scroll-next'), '');
   await until(() => hasText('#pending', '第二批文字'), '长回答的第二批文字已显示');
@@ -647,7 +662,6 @@ try {
   fs.writeFileSync(path.join(data, '_scroll-done'), '');
   await until(() => hasText('.qa:last-child:not(:has(#pending)) .a', '完成后的文字'), '长回答完成并显示保存后的文字');
   assert.ok(Math.abs(await scrollY() - afterWheel) < 2, '回答完成重新排版时也不抢阅读位置');
-  const resumeUrl = `/${fixtureTopic.slug}/api/ask`;
   await fill('#ask-input', '回答中断回归测试');
   await click('#btn-send');
   const failedAnswer = await until(async () => {
@@ -736,7 +750,7 @@ try {
     return job?.q === '失败后问一个新问题' && job.id !== failedWithDraft.id;
   }, '输入新问题后按 Enter 不会续写旧问题');
   assert.deepEqual(browserErrors, []);
-  console.log('通过：分步图吸顶、翻步位置、流式阅读位置、Markdown 与图解、模式恢复、划选追问、目录删除、复述与收藏、模型档位、主题、卡片、重命名、后台生成、失败续写、停止和移动端。');
+  console.log('通过：分步图吸顶、翻步位置、流式阅读位置、Markdown 与图解、模式恢复、划选追问、目录删除、复述与收藏、模型档位、主题、卡片、重命名、后台生成、回答无总时限、失败续写、停止和移动端。');
 } finally {
   ws?.close();
   await Promise.all([shut(browser), shut(server)]);

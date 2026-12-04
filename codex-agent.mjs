@@ -47,7 +47,7 @@ function launch(env, web, ready, failed) {
   return () => { if (!child) discover.kill(); };
 }
 
-export function startAgent({ prompt, tools, model: selectedModel, effort: selectedEffort, onDelta = () => {}, onStatus = () => {} }) {
+export function startAgent({ prompt, tools, model: selectedModel, effort: selectedEffort, timeoutMs, onDelta = () => {}, onStatus = () => {} }) {
   const env = cliEnv();
   let discover, child, timer, threadId, model, effort, activeItem, protocolError;
   let over = false, text = '', stderr = '';
@@ -139,7 +139,7 @@ export function startAgent({ prompt, tools, model: selectedModel, effort: select
     readline.createInterface({ input: child.stdout }).on('line', read);
     send({ id: 1, method: 'initialize', params: { clientInfo } });
   }, fail);
-  timer = setTimeout(() => fail('timed out', 'timeout'), 5 * 60000);
+  if (timeoutMs) timer = setTimeout(() => fail('timed out', 'timeout'), timeoutMs);
   return { done, kill: () => finish({ error: 'cancelled', text }) };
 }
 
