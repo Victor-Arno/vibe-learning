@@ -547,21 +547,36 @@ async function ask(req, res, dir) {
 async function resumeAnswer(req, res, dir) {
   const body = await readBody(req, res);
   if (body === undefined) return;
+  const { id, rev, prompt, card } = body ?? {};
+  const unavailable = () => json(res, 409, { error: 'resume_unavailable' });
+  if (typeof id !== 'string' || !ID.test(id) || (rev !== undefined && !Number.isSafeInteger(rev))) return unavailable();
   const job = ANSWERS.get(dir);
-  if (!job || job.id !== body?.id || !Number.isSafeInteger(body.rev) || body.rev > job.rev) {
-    return json(res, 409, { error: 'resume_unavailable' });
+  if (job?.id === id && rev !== undefined) {
+    // 同一次续写请求被重复发送时，只接回已有的任务，不再启动一遍。
+    if (rev < job.rev) return json(res, 200, { job: jobView(job) });
+    if (rev > job.rev) return unavailable();
   }
-  // 同一次续写请求被重复发送时，只接回已有的任务，不再启动一遍。
-  if (body.rev < job.rev) return json(res, 200, { job: jobView(job) });
-  if (job.state !== 'failed' || !job.prompt) return json(res, 409, { error: 'resume_unavailable' });
+  if (job?.state === 'running') {
+    return job.id === id ? json(res, 200, { job: jobView(job) }) : json(res, 409, { error: 'answering' });
+  }
+  const original = job?.id === id && job.state === 'failed' && job.prompt ? job : null;
   const data = path.join(dir, 'data', 'qa');
-  const base = job.qa ? readJson(path.join(data, job.id + '.json')) : null;
-  if ((job.qa && !base?.blocks?.length) || [job.anchor?.qa, job.retell?.qa].some((id) =>
-    typeof id === 'string' && ID.test(id) && !fs.existsSync(path.join(data, id + '.json')))) {
-    ANSWERS.delete(dir);
-    return json(res, 409, { error: 'resume_unavailable' });
+  const base = original && !original.qa ? null : readJson(path.join(data, id + '.json'));
+  const mode = original?.mode ?? (base?.mode === 'text' ? 'text' : 'visual');
+  if ((!original || original.qa) && (base?.id !== id || base.interrupted !== true || base.lesson ||
+      !Array.isArray(base.blocks) || !base.blocks.length || (mode === 'text' && typeof base.blocks[0]?.md !== 'string'))) {
+    if (original) ANSWERS.delete(dir);
+    return unavailable();
   }
-  return json(res, 202, { job: jobView(startAnswer(dir, job, { base, rev: job.rev + 1 })) });
+  if (!original && (typeof prompt !== 'string' || !prompt.trim() || typeof base.q !== 'string' || !base.q.trim())) return unavailable();
+  // 重启后用已保存的问题、模式、模型和部分回答续写；页面只重建学习上下文。
+  const task = original || { id, prompt, q: base.q, t: base.thread || '', near: base.near, anchor: base.anchor, retell: base.retell,
+    card: !!(base.thread && card), mode, model: validModel(base.model) ? base.model : '', effort: validEffort(base.effort) ? base.effort : '' };
+  if ([task.anchor?.qa, task.retell?.qa].some((id) => typeof id === 'string' && ID.test(id) && !fs.existsSync(path.join(data, id + '.json')))) {
+    if (original) ANSWERS.delete(dir);
+    return unavailable();
+  }
+  return json(res, 202, { job: jobView(startAnswer(dir, task, { base, rev: (job?.id === id ? job.rev : 0) + 1 })) });
 }
 
 function jobView(job) {

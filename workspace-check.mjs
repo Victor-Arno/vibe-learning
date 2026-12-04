@@ -55,6 +55,16 @@ const fixtures = [
   ].join('\n\n') }] },
 ];
 for (const qa of fixtures) fs.writeFileSync(path.join(data, fixtureTopic.slug, 'data', 'qa', qa.id + '.json'), JSON.stringify(qa));
+// 模拟重启前就写盘的回答：新服务没有这些任务的内存记录。
+const savedSlug = 'saved-interruptions';
+const savedDir = path.join(data, savedSlug, 'data', 'qa');
+fs.mkdirSync(savedDir, { recursive: true });
+fs.writeFileSync(path.join(data, savedSlug, 'topic.json'), JSON.stringify({ ...fixtureTopic, slug: savedSlug, title: '重开后的回答' }));
+const savedVisual = { id: 'saved-visual-partial', q: '图解中断回归测试', at: '2025-01-01T00:00:00.000Z', mode: 'visual', model: 'test-alt', effort: 'high',
+  interrupted: true, blocks: [{ t:'text', md:'图解中已经收到的说明。' }, fixtureQa.blocks[0]] };
+const savedText = { id: 'saved-text-partial', q: '回答中断回归测试', at: '2025-01-02T00:00:00.000Z', mode: 'text', interrupted: true,
+  blocks: [{ t:'text', md:'## 第一段：已收到内容\n\n保留这一段。\n\n```js\nconst n = 1;' }] };
+for (const qa of [savedVisual, savedText]) fs.writeFileSync(path.join(savedDir, qa.id + '.json'), JSON.stringify(qa));
 fs.mkdirSync(bin);
 fs.writeFileSync(path.join(bin, 'codex'), `#!${process.execPath}\n` + String.raw`
 const rl = require('node:readline');
@@ -749,8 +759,39 @@ try {
     const { job } = await get(resumeUrl);
     return job?.q === '失败后问一个新问题' && job.id !== failedWithDraft.id;
   }, '输入新问题后按 Enter 不会续写旧问题');
+  const savedUrl = `/${savedSlug}/api/ask`;
+  assert.equal((await get(savedUrl)).job, null, '已保存的中断回答没有缓存任务');
+  await nav(`/${savedSlug}/`);
+  const inlineContinue = `#qa-${savedVisual.id} button[data-continue]:not(:disabled)`;
+  await until(() => exists(inlineContinue), '已保存的图解中断后显示可点击的继续按钮');
+  await fill('#ask-input', '暂时不发送的草稿');
+  await click(inlineContinue);
+  await until(async () => {
+    const { job } = await get(savedUrl);
+    return job?.id === savedVisual.id && job.state === 'done' && job.qa;
+  }, '点击继续后接着补图，而不是创建新问答');
+  const readSaved = (id) => JSON.parse(fs.readFileSync(path.join(savedDir, id + '.json')));
+  const updatedVisual = readSaved(savedVisual.id);
+  assert.equal(updatedVisual.at, savedVisual.at);
+  assert.equal(updatedVisual.interrupted, undefined);
+  assert.deepEqual(updatedVisual.blocks.slice(0, 2), savedVisual.blocks);
+  assert.equal(updatedVisual.blocks[2].title, '续写补上的图');
+  assert.equal(await valueOf('#ask-input'), '暂时不发送的草稿');
+  await fill('#ask-input', '');
+  await until(() => exists('#btn-send[data-resume]:not(:disabled)'), '已保存的最近中断回答可用输入框继续');
+  assert.ok(await ev(`getComputedStyle(document.querySelector('#btn-send .continue-label')).display !== 'none'`), '发送按钮明确显示「继续」');
+  await ev(`document.querySelector('#ask-input').focus()`);
+  await key('Enter', 13);
+  await until(async () => {
+    const { job } = await get(savedUrl);
+    return job?.id === savedText.id && job.state === 'done';
+  }, '空框按 Enter，继续另一个已保存的中断回答');
+  assert.match(readSaved(savedText.id).blocks[0].md, /## 第二段：接着回答/);
+  assert.deepEqual(fs.readdirSync(savedDir).sort(), [savedText.id + '.json', savedVisual.id + '.json'].sort());
+  await until(() => hasText(`#qa-${savedText.id} .a`, '第二段：接着回答'), '续写后原回答显示新增内容');
+  assert.equal(await exists('[data-continue], #btn-send[data-resume]'), false, '续写完成后不再显示继续入口');
   assert.deepEqual(browserErrors, []);
-  console.log('通过：分步图吸顶、翻步位置、流式阅读位置、Markdown 与图解、模式恢复、划选追问、目录删除、复述与收藏、模型档位、主题、卡片、重命名、后台生成、回答无总时限、失败续写、停止和移动端。');
+  console.log('通过：分步图吸顶、翻步位置、流式阅读位置、Markdown 与图解、模式恢复、划选追问、目录删除、复述与收藏、模型档位、主题、卡片、重命名、后台生成、回答无总时限、中断后继续（包括已保存的回答）、停止和移动端。');
 } finally {
   ws?.close();
   await Promise.all([shut(browser), shut(server)]);
