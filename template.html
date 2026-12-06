@@ -173,7 +173,16 @@ button.trail-i:hover { color: var(--accent); }
 .fq { text-align: left; border: 1px solid var(--rule); background: var(--sheet); border-radius: 8px; padding: 9px 13px; font-size: 14.5px; cursor: pointer; color: var(--ink); line-height: 1.5; }
 .fq:hover { border-color: var(--accent); color: var(--accent); }
 .qa { margin: 0 0 36px; scroll-margin-top: 16px; }
-.q { font: 600 20px/1.45 var(--f-display); margin: 0 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.q, .cq { white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
+.prompt-box { width: fit-content; min-width: min(180px, 100%); max-width: min(680px, 100%); margin: 0 0 12px auto; padding: 7px 12px 10px; border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--rule)); border-radius: 12px 12px 4px 12px; background: color-mix(in srgb, var(--accent-soft) 42%, var(--paper)); }
+.prompt-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 30px; color: var(--accent); font-size: 11.5px; font-weight: 650; }
+.prompt-toggle { border: 0; border-radius: 6px; padding: 3px 7px; min-height: 28px; color: var(--ink-2); background: transparent; font-size: 12px; white-space: nowrap; cursor: pointer; }
+.prompt-toggle:hover, .prompt-toggle:focus-visible { background: var(--accent-soft); color: var(--accent); }
+.prompt-preview { overflow: clip; max-height: 7.75em; font: 400 14px/1.55 var(--f-body); } /* 五行 */
+.prompt-box.open .prompt-preview { max-height: none; }
+.prompt-box.compact { width: auto; min-width: 0; margin: 8px 0 5px; padding: 4px 8px 7px; border-radius: 8px 8px 3px 8px; }
+.prompt-box.compact .prompt-head { min-height: 20px; }
+.prompt-box.compact .prompt-preview { max-height: 4.65em; font-size: 12.5px; } /* 侧栏三行；整页可读原文 */
 .a { background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r); box-shadow: var(--shadow); padding: 20px 22px; display: flex; flex-direction: column; gap: 18px; }
 .a > .a-text:first-child { font-size: 16.5px; }
 .status { font-size: 13px; color: var(--ink-3); display: flex; align-items: center; gap: 8px; }
@@ -224,7 +233,6 @@ tspan.cm.on { fill: var(--accent); }
 .card-body { max-height: 240px; overflow: hidden; }
 .card-body.clip { -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
 .card.on .card-body { max-height: none; -webkit-mask-image: none; mask-image: none; }
-.cq { font-weight: 650; margin: 8px 0 4px; overflow-wrap: anywhere; }
 .ca { display: flex; flex-direction: column; gap: 10px; overflow-wrap: anywhere; }
 .ca .vt { font-size: 13px; }
 .card-foot { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
@@ -494,9 +502,8 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 .lh-meta { margin: 0; font-size: 14px; color: var(--ink-2); display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
 .part { display: flex; align-items: baseline; gap: 10px; margin: 34px 0 18px; padding-bottom: 8px; border-bottom: 2px solid var(--ink); font: 700 22px/1.3 var(--f-display); scroll-margin-top: 12px; }
 .part small { display: inline; font: 400 13.5px/1.4 var(--f-body); color: var(--ink-3); }
-.qa.lesson .q { font-size: 21px; }
+.qa.lesson .q { font: 600 21px/1.45 var(--f-display); margin: 0 0 12px; }
 .qa.asked { margin-left: 22px; }
-.qa.asked .q { font-size: 17px; }
 .qa.asked .a { box-shadow: none; }
 .ts { color: var(--accent); cursor: pointer; border-radius: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ts::before { content: '▶'; display: inline-block; font-size: .62em; margin-right: 3px; vertical-align: .14em; }
@@ -738,6 +745,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     active: null, // 侧栏里点开的那张备注卡片
     inputs: {}, // 各张备注卡片里打了一半的字
     open: new Set(), // 课程里点开的折叠块（老师原话、自测题的答案）：重画后还开着
+    openPrompts: new Set(), // 展开的提问：回答收完、重画时不收回去
     stepAt: {}, // 一步步的图现在在第几步：重画后还在那一步
   };
 
@@ -1335,6 +1343,28 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     const h = blockHTML(b, key, mode);
     return b?.t === 'view' && b.kind === 'steps' ? keySteps(h, key) : h;
   }
+  function promptHTML(qa, model = '', compact = false) {
+    const id = esc(qa.id);
+    const expanded = !compact && S.openPrompts.has(qa.id);
+    const toggle = compact ? '' : '<button type="button" class="prompt-toggle" data-prompt="' + id + '" aria-controls="prompt-' + id +
+      '" aria-expanded="' + expanded + '"' + (expanded ? '' : ' hidden') + '>' + (expanded ? '收起原文' : '展开原文') + '</button>';
+    return '<div class="prompt-box' + (compact ? ' compact' : expanded ? ' open' : '') + '"><div class="prompt-head"><span>我的提问</span>' + toggle +
+      '</div><div class="prompt-preview"' + (compact ? '' : ' id="prompt-' + id + '"') + '><div class="' + (compact ? 'cq' : 'q') + '">' + esc(qa.q) + '</div></div>' + model + '</div>';
+  }
+  function syncPromptToggle(preview) {
+    const prompt = preview.parentElement;
+    const button = prompt.querySelector('.prompt-toggle');
+    button.hidden = !prompt.classList.contains('open') && preview.scrollHeight <= preview.clientHeight + 1;
+  }
+  const promptSizes = new ResizeObserver((entries) => { for (const { target } of entries) syncPromptToggle(target.parentElement); });
+  function setPromptOpen(button, expanded) {
+    const prompt = button.closest('.prompt-box');
+    if (expanded) S.openPrompts.add(button.dataset.prompt); else S.openPrompts.delete(button.dataset.prompt);
+    prompt.classList.toggle('open', expanded);
+    button.setAttribute('aria-expanded', String(expanded));
+    button.textContent = expanded ? '收起原文' : '展开原文';
+    syncPromptToggle(prompt.querySelector('.prompt-preview'));
+  }
   function qaHTML(qa) {
     // 旧数据里「换个角度」加上的图，接在原回答后面
     const blocks = arr(qa.blocks).concat(...arr(qa.extra).map((ex) => arr(ex.blocks)));
@@ -1353,7 +1383,8 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     // 课程里：预先放好的笔记带 lesson；学习者在笔记某一块旁边问的（near），接在那一块后面，往里缩一点
     const cls = isLesson(qa) ? ' lesson' : !qa.thread && qa.near && COURSE() ? ' asked' : '';
     const pending = S.pending?.id === qa.id ? pendingSlot() : '';
-    return '<article class="qa' + cls + '" id="qa-' + esc(qa.id) + '" data-qa="' + esc(qa.id) + '"><div class="q">' + esc(qa.q) + model + '</div>' +
+    const question = isLesson(qa) ? '<div class="q">' + esc(qa.q) + model + '</div>' : promptHTML(qa, model);
+    return '<article class="qa' + cls + '" id="qa-' + esc(qa.id) + '" data-qa="' + esc(qa.id) + '">' + question +
       '<div class="a">' + inner + (pending || interruptedHint(qa)) + rt + '</div></article>';
   }
   // 一页的问答。课程的开头那一页：这一集的标题，然后笔记一块一块排下来，分三段；
@@ -1366,7 +1397,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   function streamHTML(t, qs) {
     const task = (S.pending?.t === t ? S.pending : failedFor(t));
     const p = task && !qs.some((q) => q.id === task.id) ? task : null;
-    const pend = () => '<article class="qa' + (p.near ? ' asked' : '') + '"><div class="q">' + esc(p.q) + '</div>' +
+    const pend = () => '<article class="qa' + (p.near ? ' asked' : '') + '">' + promptHTML(p) +
       (S.pending ? '<div class="a" id="pending">' + pendingInner() : '<div class="a">' + emptyFailure(p)) + '</div></article>';
     const lessons = !t && COURSE() ? qs.filter(isLesson) : [];
     if (!lessons.length) return qs.map(qaHTML).join('') + (p ? pend() : '');
@@ -1469,9 +1500,9 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     const shown = task && !qs.some((q) => q.id === task.id);
     const count = qs.length + (shown ? 1 : 0);
     // 卡片里的一步步的图也记着翻到哪一页，和整页里同一个回答用同一个记号
-    let body = qs.map((q) => '<div class="cq">' + esc(q.q) + '</div><div class="ca">' + arr(q.blocks).map((b, i) => keyedBlockHTML(b, q.id + ':' + i, q.mode)).join('') +
+    let body = qs.map((q) => promptHTML(q, '', true) + '<div class="ca">' + arr(q.blocks).map((b, i) => keyedBlockHTML(b, q.id + ':' + i, q.mode)).join('') +
       (pend && task.id === q.id ? pendingSlot() : interruptedHint(q)) + '</div>').join('');
-    if (shown) body += '<div class="cq">' + esc(task.q) + '</div>' +
+    if (shown) body += promptHTML(task, '', true) +
       (pend ? '<div class="ca" id="pending">' + pendingInner() : '<div class="ca">' + emptyFailure(task)) + '</div>';
     const btns = (count > 1 ? '<span>' + count + ' 条问答</span>' : '<span></span>') +
       (draft && !pend ? '<button type="button" class="linkish" data-cancel>取消</button>' : qs.length ? '<span class="card-acts">' + cpickHTML(n.t, 'cpick') + delHTML(n.t) + '</span>' : '');
@@ -1509,6 +1540,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     const top = box.scrollTop;
     const active = document.activeElement;
     const focused = active?.matches('.card-input') ? active.dataset.t : null;
+    const focusedPrompt = active?.matches('.prompt-toggle') ? active.dataset.prompt : null;
     const focusedPicker = notePicker?.el.contains(active);
     const qs = pageQAs(t);
     let main = t === RT ? retellsHTML() : (t ? headHTML(t) : '') + streamHTML(t, qs);
@@ -1536,6 +1568,12 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     linkTimes($('stream'));
     applySteps($('stream'));
     for (const qa of qs) { applyMarks(qa); applyAnchors(qa); }
+    promptSizes.disconnect();
+    $('main').querySelectorAll('.qa > .prompt-box > .prompt-preview').forEach((preview) => {
+      syncPromptToggle(preview);
+      promptSizes.observe(preview.firstElementChild);
+    });
+    if (focusedPrompt) $('prompt-' + focusedPrompt)?.parentElement.querySelector('.prompt-toggle')?.focus({ preventScroll: true });
     document.querySelectorAll('.card-input').forEach((el) => { updateNoteSend(el); if (el.value) fit(el, 120); });
     if (focused) { const el = document.querySelector('.card-input[data-t="' + CSS.escape(focused) + '"]'); if (el) el.focus({ preventScroll: true }); }
     if (focusedPicker && active.isConnected) active.focus({ preventScroll: true });
@@ -1783,6 +1821,8 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     if (part) { part.scrollIntoView({ block: 'start' }); markPart(); layoutRail(); return; }
     const box = $('stream-scroll');
     const hl = opt.qa && opt.mark != null ? document.querySelector('#qa-' + CSS.escape(opt.qa) + ' ' + (opt.in === 'q' ? '.q' : '.a') + ' .hl[data-m="' + opt.mark + '"]') : null;
+    const promptToggle = opt.in === 'q' ? hl?.closest('.prompt-box')?.querySelector('.prompt-toggle:not([hidden])') : null;
+    if (promptToggle) setPromptOpen(promptToggle, true);
     const kb = opt.qa && opt.fig != null ? document.querySelector('#qa-' + CSS.escape(opt.qa) + ' [data-keep][data-i="' + opt.fig + '"]') : null;
     const fig = kb ? kb.closest('.view-fig') : null;
     const el = hl || fig || (opt.qa ? $('qa-' + opt.qa) : opt.note ? document.querySelector('#main .cm[data-t="' + CSS.escape(opt.note) + '"]') : null);
@@ -2355,6 +2395,8 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     if (kp) { toggleKeep(kp.dataset.keep, +kp.dataset.i); return; }
     const cont = x.closest('.interrupt-actions > button[data-continue]');
     if (cont) { resumeAnswer(resumeTarget(cont.dataset.continue), !!cont.closest('#rail')); return; }
+    const promptToggle = x.closest('#main .qa > .prompt-box > .prompt-head > button.prompt-toggle');
+    if (promptToggle) { setPromptOpen(promptToggle, promptToggle.getAttribute('aria-expanded') !== 'true'); return; }
     // 复述页上的「看原回答」：回到那个白框，闪一下
     const gq = x.closest('[data-goqa]');
     if (gq) { const src = qaById(gq.dataset.goqa); if (src) navigate(pageOf(src), { qa: src.id }); return; }

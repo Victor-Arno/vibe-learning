@@ -209,6 +209,7 @@ try {
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
     return r.result.value;
   };
+  const hasText = (sel, text) => ev(`document.querySelector(${JSON.stringify(sel)})?.textContent.includes(${JSON.stringify(text)})`);
   const exists = (css) => ev('!!document.querySelector(' + JSON.stringify(css) + ')');
   const click = (css) => ev('document.querySelector(' + JSON.stringify(css) + ').click()');
   const fill = (css, value, type = 'input') => ev(`(()=>{const el=document.querySelector(${JSON.stringify(css)}); el.value=${JSON.stringify(value)}; el.dispatchEvent(new Event(${JSON.stringify(type)},{bubbles:true}));})()`);
@@ -309,7 +310,8 @@ try {
   assert.equal(badMode.status, 400);
   assert.deepEqual(await badMode.json(), {error:'mode'});
   await fill('#home-mode', 'visual', 'change');
-  const longPrompt = '后台测试：用图解释三个状态\n\n' + '这里是一段刻意写得很长的说明。'.repeat(12) + '末尾唯一词';
+  const longPrompt = ['后台测试：用图解释三个状态', '这里是一段刻意写得很长的说明。'.repeat(12), '',
+    'if (x < y && y > 0) {', '    const literal = "<b>不要解析</b>";', '    return x + 1;', '}', '末尾唯一词'].join('\n');
   await fill('#q', longPrompt);
   await click('#go');
   const slug = await until(() => ev(`document.querySelector('#pending') && location.pathname.split('/')[1]`), '进入新对话时已经生成');
@@ -322,6 +324,18 @@ try {
   assert.equal(await themed('light', 'rgb(242, 244, 247)'), true);
   assert.equal(await ev('document.querySelector("[data-theme-select]").value'), 'light');
   assert.equal(first.state, 'running');
+  assert.equal(first.q, longPrompt, '发给模型的仍是完整原文');
+  const pendingPrompt = '#main .qa:has(#pending) > .prompt-box';
+  const pendingToggle = pendingPrompt + ' .prompt-toggle';
+  await until(() => exists(pendingToggle + ':not([hidden])'), '正在生成时长提问有可用的展开按钮');
+  assert.ok(await hasText(pendingPrompt + ' .prompt-head', '我的提问'), '自己的提问有独立标签');
+  const promptClipped = (selector) => ev(`(() => { const el = document.querySelector(${JSON.stringify(selector + ' .prompt-preview')}); return el.scrollHeight > el.clientHeight + 1; })()`);
+  assert.equal(await promptClipped(pendingPrompt), true, '多行代码默认只显示预览');
+  await click(pendingToggle);
+  assert.equal(await promptClipped(pendingPrompt), false, '展开后可看完整原文');
+  assert.equal(await ev(`document.querySelector(${JSON.stringify(pendingPrompt + ' .q')}).textContent`), longPrompt, '保留缩进、换行和尖括号');
+  await click(pendingToggle);
+  assert.equal(await promptClipped(pendingPrompt), true, '长提问可以再次收起');
   assert.equal((await get(askUrl + `?id=${first.id}&rev=${first.rev}`)).unchanged, true);
   await click('#btn-rename');
   await until(() => exists('dialog[open]'), '生成时打开重命名');
@@ -427,6 +441,15 @@ try {
   assert.equal(await themed('dark', 'rgb(15, 20, 26)'), true);
   assert.equal(await ev('document.querySelector("#chat-effort span").textContent'), '最高');
   assert.match(await ev(`document.querySelector('#qa-${first.id} .qa-model')?.textContent`), /最高推理/);
+  const savedPrompt = '#qa-' + first.id + ' .prompt-box';
+  assert.equal(await promptClipped(savedPrompt), true, '保存后的长提问仍默认折叠');
+  assert.ok(await ev(`(() => {
+    const q = document.querySelector(${JSON.stringify(savedPrompt + ' .q')});
+    const a = q.closest('.qa').querySelector('.a-text');
+    return parseFloat(getComputedStyle(q).fontSize) < parseFloat(getComputedStyle(a).fontSize);
+  })()`), '提问正文比回答正文小');
+  if (screenshots) await ev(`document.querySelector(${JSON.stringify(savedPrompt)}).scrollIntoView({ block: 'start' })`);
+  await shot('workspace-prompt-dark');
   await fill('#chat-model', 'test-default', 'change');
   assert.equal(await ev('document.querySelector("#chat-effort span").textContent'), '默认 · 中');
   const badAsk = await post(askUrl, {id:'invalid-effort', q:'test', prompt:'test', model:'test-default', effort:'ultra'});
@@ -578,6 +601,7 @@ try {
   assert.equal(retellNote.mode, 'text');
   assert.equal(retellNote.anchor.qa, retellDone.id);
   await until(() => exists('#rail #pending pre code'), '复述中的文字备注已经在卡片里流式显示');
+  assert.ok(await hasText('#rail .prompt-box .prompt-head', '我的提问'), '手机上的备注也区分自己的提问与回答');
   await click('#crumbs [data-go=""]');
   assert.equal(await ev('!document.querySelector("#chat-mode").hidden && document.querySelector("#chat-mode").value === "text"'), true);
   const retellNoteDone = await until(async () => { const { job } = await get(textAsk); return job.id === retellNote.id && job.state === 'done' && job.qa; }, '离开复述页后，文字备注仍正常保存');
@@ -652,7 +676,6 @@ try {
   fs.writeFileSync(deadlineFlag, '');
   await fill('#ask-input', '流式阅读位置测试');
   await click('#btn-send');
-  const hasText = (sel, text) => ev(`document.querySelector(${JSON.stringify(sel)})?.textContent.includes(${JSON.stringify(text)})`);
   const inStream = (body) => ev(`(()=>{const box = document.querySelector('#stream-scroll'); ${body}})()`);
   const scrollY = () => inStream('return box.scrollTop');
   await until(() => hasText('#pending', '第一批文字'), '长回答的第一批文字已显示');
